@@ -95,6 +95,34 @@ Full per-fold breakdowns and ablation analysis are in [docs/BENCHMARKS.md](docs/
 
 ---
 
+## Quickstart: Wrapping Your Coding Agent
+Drop `ForesightAgentWrapper` directly into any OpenAI-compatible, SWE-agent, or OpenHands edit-test loop:
+
+```python
+from pathlib import Path
+from foresight.agent_adapter import ExecutionOutcome, ForesightAgentWrapper, ProposedEdit
+
+wrapper = ForesightAgentWrapper(repo_dir=Path("/path/to/repo"))
+
+edit = ProposedEdit(
+    step_idx=1,
+    action_summary="Guard division by zero in math_ops.py",
+    unified_diff="diff --git a/math_ops.py b/math_ops.py\n+++ b/math_ops.py\n+    if b == 0: return None\n",
+    file_updates={"math_ops.py": "def safe_div(a, b):\n    if b == 0:\n        return None\n    return a / b\n"},
+)
+
+def run_tests(repo_path: Path) -> ExecutionOutcome:
+    # Run pytest in repo_path (or isolated worktree) and return ExecutionOutcome(...)
+    ...
+
+result = wrapper.step(edit, run_tests)
+if result.decision in {"VETO", "BACKTRACKED"}:
+    # Inject result.feedback_message ([Foresight Backtrack Summary] or Pre-Commit Veto) into agent history
+    print(result.feedback_message)
+```
+
+---
+
 ## Reproducibility
 ```bash
 python -m venv .venv
@@ -123,6 +151,8 @@ For full `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` dense code em
 3. **Offline Multi-Rollout Replay for Exp 0B:** The 120-issue 4-way benchmark evaluates policies over real logged SWE-agent sibling rollouts under matched token budgets rather than live LLM re-generation inside Docker containers.
 
 ## Documentation & License
+- [Technical Report (Workshop Paper + 4 Figures)](docs/TECHNICAL_REPORT.md)
+- [Deep Error Analysis & Failure-Mode Taxonomy](docs/ERROR_ANALYSIS.md)
 - [Architecture & Math](docs/ARCHITECTURE_AND_MATH.md)
 - [Benchmarks & Ablations](docs/BENCHMARKS.md)
 - [Data Sources & Provenance](docs/DATA_SOURCES.md)

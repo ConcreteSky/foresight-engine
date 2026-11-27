@@ -1,0 +1,401 @@
+"""Drop-in live agent steering wrapper (`ForesightAgentWrapper`).
+
+Integrates directly into OpenAI-compatible, SWE-agent, or OpenHands tool-call loops:
+1. Intercepts a proposed edit (`ProposedEdit`) before applying it permanently.
+2. Incrementally updates the cached `ASTCallGraph` and scores with Pre-Commit `M_pre`.
+3. Enforces the 3-way Pre-Commit gate (`COMMIT`, `VETO` with feedback, or `FORK` 2 isolated worktrees).
+4. On execution, scores with Post-Execution `M_post` and runs additive `V_retry` backtracking,
+   restoring the git working tree, truncating agent message history, and injecting
+   `[Foresight Backtrack Summary]`.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Mapping, Protocol
+
+from foresight.ast_graph import ASTCallGraph
+from foresight.config import BacktrackConfig, GatingConfig, ModelConfig
+from foresight.features import compute_thrash_ratio, split_source_and_test_diff
+from foresight.model import ForesightPrediction
+from foresight.tree_search import ForesightTreeController, SearchNode, compute_progress_score
+from foresight.worktree import ContextRollbackState, WorktreeManager
+
+
+class PRMScorer(Protocol):
+    """Minimal scoring protocol implemented by TabularPRMEnsemble, NeuralPRMEnsemble, or custom scorers."""
+
+    def predict_one(self, record: dict[str, Any]) -> ForesightPrediction: ...
+
+
+@dataclass(frozen=True)
+class ProposedEdit:
+    """A single proposed edit intercepted from an AI coding agent tool call."""
+
+    step_idx: int
+    action_summary: str
+    unified_diff: str
+    file_updates: Mapping[str, str | None]
+    tokens_spent: float = 1400.0
+
+
+@dataclass(frozen=True)
+class ExecutionOutcome:
+    """Observed test/command execution result inside the repo or an isolated worktree."""
+
+    exit_code: int
+    tests_passed: int
+    tests_failed: int
+    stderr: str = ""
+    stdout: str = ""
+
+
+@dataclass(frozen=True)
+class AgentStepResult:
+    """Structured result returned to the outer coding agent loop."""
+
+    decision: str  # COMMIT | VETO | FORK_SELECTED | BACKTRACKED
+    applied: bool
+    backtracked_to_step: int | None
+    feedback_message: str | None
+    v_pre: float
+    v_post: float | None
+    sigma: float
+    blast_radius: int
+    execution: ExecutionOutcome | None
+
+
+class _StaticFallbackScorer:
+    """Reference-free static scorer used when no trained checkpoint is supplied."""
+
+    def __init__(self, mode: str = "pre", cfg: ModelConfig | None = None) -> None:
+        self.mode = mode
+        self.cfg = cfg or ModelConfig()
+
+    def predict_one(self, record: dict[str, Any]) -> ForesightPrediction:
+        syntax_pen = 0.55 if int(record.get("ast_parse_ok", 1)) == 0 else 0.0
+        bloat_pen = min(0.35, float(record.get("source_diff_lines", 0)) / 300.0)
+        fan_pen = min(0.25, float(record.get("call_graph_fan_in", 0)) / 25.0)
+        p_pass = max(0.05, min(0.95, 0.78 - syntax_pen - bloat_pen - 0.5 * fan_pen))
+        p_reg = max(0.05, min(0.95, 0.10 + syntax_pen + fan_pen))
+        q_hyg = max(0.05, min(1.0, 0.92 - syntax_pen - bloat_pen))
+
+        if self.mode == "post":
+            if int(record.get("post_exit_code", 0)) != 0 or int(record.get("delta_tests_failed", 0)) > 0:
+                p_pass = max(0.02, p_pass - 0.55)
+                p_reg = min(0.98, p_reg + 0.55)
+            elif int(record.get("delta_tests_passed", 0)) > 0:
+                p_pass = min(0.98, p_pass + 0.15)
+                p_reg = max(0.02, p_reg - 0.05)
+
+        val = p_pass - self.cfg.w_reg * p_reg + self.cfg.w_q * q_hyg
+        sigma = 0.04 + 0.02 * min(4, int(record.get("call_graph_fan_in", 0)))
+        return ForesightPrediction(
+            p_pass=round(p_pass, 4),
+            p_reg=round(p_reg, 4),
+            q_hygiene=round(q_hyg, 4),
+            c_rem=2400.0,
+            value=round(val, 4),
+            sigma=round(sigma, 4),
+            delta_tests_next=0.0,
+            delta_thrash_next=0.0,
+            member_values=(round(val, 4),),
+        )
+
+
+class ForesightAgentWrapper:
+    """Drop-in steering middleware wrapping an AI coding agent's edit-test loop."""
+
+    def __init__(
+        self,
+        repo_dir: Path,
+        *,
+        pre_model: PRMScorer | None = None,
+        post_model: PRMScorer | None = None,
+        gating_cfg: GatingConfig | None = None,
+        backtrack_cfg: BacktrackConfig | None = None,
+        token_budget: float = 40000.0,
+        worktree_root: Path | None = None,
+    ) -> None:
+        self.repo_dir = Path(repo_dir).resolve()
+        self.pre_model: PRMScorer = pre_model or _StaticFallbackScorer(mode="pre")
+        self.post_model: PRMScorer = post_model or _StaticFallbackScorer(mode="post")
+        self.controller = ForesightTreeController(
+            gating_cfg=gating_cfg or GatingConfig(),
+            backtrack_cfg=backtrack_cfg or BacktrackConfig(),
+            token_budget=token_budget,
+        )
+        self.context = ContextRollbackState()
+        self.ast_graph = ASTCallGraph.from_directory(self.repo_dir)
+        self.worktree_root = worktree_root or (self.repo_dir.parent / ".foresight_worktrees")
+        self.worktree_mgr = WorktreeManager(self.repo_dir, self.worktree_root)
+
+        self._history_files: list[set[str]] = []
+        self._prev_exit_code = 0
+        self._prev_pass_rate = 0.0
+        self._prev_passed = 0
+        self._prev_failed = 0
+        self._best_pass_rate = 0.0
+        self._step_commits: dict[int, str] = {}
+
+        # Snapshot initial repository HEAD as verified checkpoint s0
+        head_sha = self._git_rev_parse("HEAD")
+        self._step_commits[0] = head_sha
+        s0 = SearchNode(
+            node_id="s0",
+            step_idx=0,
+            parent_id=None,
+            v_post=0.65,
+            v_pre=0.65,
+            p_pass=0.65,
+            p_reg=0.10,
+            q_hygiene=0.90,
+            c_rem=2400.0,
+            sigma=0.03,
+            prog_score=0.0,
+            commit_ref=head_sha,
+            action_summary="Initial clean checkpoint",
+        )
+        self.controller.add_node(s0)
+        self.context.record_step_message(0, "system", "Initialized Foresight checkpoint s0.")
+
+    def _git_rev_parse(self, ref: str) -> str:
+        proc = subprocess.run(
+            ["git", "rev-parse", ref],
+            cwd=str(self.repo_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def _restore_git_checkpoint(self, commit_ref: str) -> None:
+        subprocess.run(
+            ["git", "reset", "--hard", commit_ref],
+            cwd=str(self.repo_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "clean", "-fd"],
+            cwd=str(self.repo_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.ast_graph = ASTCallGraph.from_directory(self.repo_dir)
+
+    def _apply_updates_to_dir(self, target_dir: Path, updates: Mapping[str, str | None]) -> None:
+        for rel, content in updates.items():
+            fpath = target_dir / rel
+            if content is None:
+                if fpath.exists():
+                    fpath.unlink()
+            else:
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text(content, encoding="utf-8")
+
+    def _build_feature_dict(
+        self,
+        edit: ProposedEdit,
+        blast_fan_in: int,
+        blast_ok: int,
+        blast_cyc: int,
+        *,
+        exec_outcome: ExecutionOutcome | None = None,
+    ) -> dict[str, Any]:
+        diff_m = split_source_and_test_diff(edit.unified_diff)
+        touched = set(diff_m.source_files) | set(diff_m.test_files) | set(edit.file_updates.keys())
+        prog = compute_progress_score(
+            localized_relevant_file=bool(diff_m.source_files or edit.file_updates),
+            valid_repro_test_written=bool(diff_m.test_files),
+            best_test_pass_improved=self._best_pass_rate > 0.0,
+        )
+        rec: dict[str, Any] = {
+            "step_frac": min(1.0, edit.step_idx / 20.0),
+            "tokens_rem_frac": max(0.0, min(1.0, self.controller.budget_rem / 40000.0)),
+            "prev_exit_code": self._prev_exit_code,
+            "prev_test_pass_rate": self._prev_pass_rate,
+            "prog_score": prog,
+            "thrash_ratio_prev": compute_thrash_ratio(self._history_files, touched),
+            "source_diff_lines": diff_m.source_diff_lines,
+            "test_diff_lines": diff_m.test_diff_lines,
+            "ast_parse_ok": blast_ok,
+            "call_graph_fan_in": blast_fan_in,
+            "cyclomatic_delta": blast_cyc,
+            "ruff_new_errors": 0 if blast_ok == 1 else 1,
+            "unrelated_file_scatter": diff_m.unrelated_file_scatter,
+            "issue_symbol_cosine": 0.4,
+        }
+        if exec_outcome is not None:
+            rec.update(
+                {
+                    "post_exit_code": exec_outcome.exit_code,
+                    "delta_tests_passed": exec_outcome.tests_passed - self._prev_passed,
+                    "delta_tests_failed": exec_outcome.tests_failed - self._prev_failed,
+                    "traceback_repeat_sim": 0.0,
+                }
+            )
+        return rec
+
+    def step(
+        self,
+        edit: ProposedEdit,
+        run_tests: Callable[[Path], ExecutionOutcome],
+    ) -> AgentStepResult:
+        """Intercept a proposed edit, enforce Pre-Commit gate, execute, and backtrack if needed."""
+        # Evaluate AST blast radius on a cloned graph BEFORE mutating the repo
+        probe_graph = self.ast_graph.clone()
+        blast = probe_graph.update_files(edit.file_updates)
+        pre_rec = self._build_feature_dict(
+            edit, blast.call_graph_fan_in, blast.ast_parse_ok, blast.cyclomatic_delta
+        )
+        pre_pred = self.pre_model.predict_one(pre_rec)
+
+        active_node = self.controller.nodes[self.controller.active_node_id or "s0"]
+        gate = self.controller.gate_proposed_action(
+            v_pre=pre_pred.value,
+            v_post_prev=active_node.v_post,
+            sigma=pre_pred.sigma,
+        )
+
+        if gate.action == "VETO":
+            fb = (
+                f"[Foresight Pre-Commit Veto] Rejected edit '{edit.action_summary}': "
+                f"{gate.reason} (ast_parse_ok={blast.ast_parse_ok}, fan_in={blast.call_graph_fan_in})."
+            )
+            self.context.messages.append({"role": "system", "content": fb})
+            return AgentStepResult(
+                decision="VETO",
+                applied=False,
+                backtracked_to_step=None,
+                feedback_message=fb,
+                v_pre=pre_pred.value,
+                v_post=None,
+                sigma=pre_pred.sigma,
+                blast_radius=blast.call_graph_fan_in,
+                execution=None,
+            )
+
+        # Apply edit to repo and execute test suite
+        self._apply_updates_to_dir(self.repo_dir, edit.file_updates)
+        self.ast_graph = probe_graph
+        self.controller.budget_rem = max(0.0, self.controller.budget_rem - edit.tokens_spent)
+        self.context.record_step_message(edit.step_idx, "assistant", edit.action_summary)
+
+        outcome = run_tests(self.repo_dir)
+        post_rec = self._build_feature_dict(
+            edit,
+            blast.call_graph_fan_in,
+            blast.ast_parse_ok,
+            blast.cyclomatic_delta,
+            exec_outcome=outcome,
+        )
+        post_pred = self.post_model.predict_one(post_rec)
+
+        total_t = outcome.tests_passed + outcome.tests_failed
+        cur_pass_rate = (outcome.tests_passed / float(total_t)) if total_t > 0 else self._prev_pass_rate
+        improved = cur_pass_rate > self._best_pass_rate
+        if improved:
+            self._best_pass_rate = cur_pass_rate
+
+        node = SearchNode(
+            node_id=f"s{edit.step_idx}",
+            step_idx=edit.step_idx,
+            parent_id=active_node.node_id,
+            v_post=post_pred.value,
+            v_pre=pre_pred.value,
+            p_pass=post_pred.p_pass,
+            p_reg=post_pred.p_reg,
+            q_hygiene=post_pred.q_hygiene,
+            c_rem=post_pred.c_rem,
+            sigma=pre_pred.sigma,
+            prog_score=float(pre_rec["prog_score"]),
+            action_summary=edit.action_summary,
+            blast_radius=blast.call_graph_fan_in,
+            source_diff_lines=int(pre_rec["source_diff_lines"]),
+            test_diff_lines=int(pre_rec["test_diff_lines"]),
+        )
+        self.controller.add_node(node)
+
+        bt = self.controller.maybe_backtrack(node)
+        if bt.should_backtrack and bt.target_step_idx is not None:
+            target_commit = self._step_commits.get(bt.target_step_idx, self._step_commits[0])
+            self._restore_git_checkpoint(target_commit)
+            summary = self.context.rollback_to_step(
+                target_step=bt.target_step_idx,
+                aborted_step=edit.step_idx,
+                aborted_edit=edit.action_summary,
+                failure_trace=outcome.stderr or outcome.stdout,
+                blast_radius=blast.call_graph_fan_in,
+            )
+            return AgentStepResult(
+                decision="BACKTRACKED",
+                applied=False,
+                backtracked_to_step=bt.target_step_idx,
+                feedback_message=summary,
+                v_pre=pre_pred.value,
+                v_post=post_pred.value,
+                sigma=pre_pred.sigma,
+                blast_radius=blast.call_graph_fan_in,
+                execution=outcome,
+            )
+
+        # Commit verified checkpoint in git so future steps can roll back cleanly
+        subprocess.run(["git", "add", "."], cwd=str(self.repo_dir), capture_output=True, check=False)
+        subprocess.run(
+            ["git", "commit", "--allow-empty", "-m", f"foresight step {edit.step_idx}"],
+            cwd=str(self.repo_dir),
+            capture_output=True,
+            check=False,
+        )
+        self._step_commits[edit.step_idx] = self._git_rev_parse("HEAD")
+        self._history_files.append(set(edit.file_updates.keys()))
+        self._prev_exit_code = outcome.exit_code
+        self._prev_pass_rate = cur_pass_rate
+        self._prev_passed = outcome.tests_passed
+        self._prev_failed = outcome.tests_failed
+
+        return AgentStepResult(
+            decision="COMMIT",
+            applied=True,
+            backtracked_to_step=None,
+            feedback_message=None,
+            v_pre=pre_pred.value,
+            v_post=post_pred.value,
+            sigma=pre_pred.sigma,
+            blast_radius=blast.call_graph_fan_in,
+            execution=outcome,
+        )
+
+    def fork_and_select(
+        self,
+        candidates: tuple[ProposedEdit, ProposedEdit],
+        run_tests: Callable[[Path], ExecutionOutcome],
+    ) -> tuple[ProposedEdit, ExecutionOutcome]:
+        """Evaluate two candidate edits in isolated git worktrees and return the higher-value winner."""
+        best_edit = candidates[0]
+        best_outcome = ExecutionOutcome(exit_code=1, tests_passed=0, tests_failed=1)
+        best_v = -1e9
+
+        try:
+            for idx, cand in enumerate(candidates):
+                wt = self.worktree_mgr.create_worktree(f"fork_{cand.step_idx}_{idx}", "HEAD")
+                self._apply_updates_to_dir(wt.path, cand.file_updates)
+                out = run_tests(wt.path)
+                probe = self.ast_graph.clone().update_files(cand.file_updates)
+                rec = self._build_feature_dict(
+                    cand, probe.call_graph_fan_in, probe.ast_parse_ok, probe.cyclomatic_delta, exec_outcome=out
+                )
+                pred = self.post_model.predict_one(rec)
+                if pred.value > best_v:
+                    best_v = pred.value
+                    best_edit = cand
+                    best_outcome = out
+        finally:
+            self.worktree_mgr.cleanup_all()
+
+        return best_edit, best_outcome
