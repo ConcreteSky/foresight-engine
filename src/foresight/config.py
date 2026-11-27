@@ -33,6 +33,7 @@ class GatingConfig:
     delta_veto: float = 0.08
     sigma_fork: float = 0.12
     max_fork_rate: float = 0.15
+    max_forks_per_issue: int = 2
     c_fork: float = 2500.0  # Expected token cost per forked worktree probe
 
 

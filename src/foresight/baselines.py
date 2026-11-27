@@ -248,7 +248,12 @@ def run_full_foresight_tree_search(
     backtrack_cfg: BacktrackConfig,
     bench_cfg: BenchmarkConfig,
 ) -> PolicyIssueOutcome:
-    """Full Uncertainty-Gated Foresight Tree Search (M_pre + M_post backtrack + 2-worktree fork)."""
+    """Full Uncertainty-Gated Foresight Tree Search (M_pre + M_post backtrack + 2-worktree fork).
+
+    Fixes FORK token double-charging: when a Blind-Spot fork selects the sibling branch,
+    execution continues seamlessly on that sibling from ``s_idx + 1`` (paying only the
+    incremental fork cost once) and enforces ``gating_cfg.max_forks_per_issue``.
+    """
     rids = sorted(rollouts.keys())
     repo = str(rollouts[rids[0]][0][0]["repo"])
     ctrl = ForesightTreeController(
@@ -261,35 +266,49 @@ def run_full_foresight_tree_search(
     best_rid = rids[0]
     best_final_v = -1e9
     explored: set[str] = set()
+    # Queue of (rollout_id, start_step_idx, initial_v_prev)
+    queue: list[tuple[str, int, float]] = [(r, 0, 0.0) for r in rids]
 
-    for idx_r, rid in enumerate(rids):
-        if rid in explored or ctrl.budget_rem < 1400.0:
+    while queue and ctrl.budget_rem >= 1400.0:
+        rid, start_idx, v_prev = queue.pop(0)
+        if rid in explored:
             continue
         explored.add(rid)
         steps = rollouts[rid]
-        v_prev = 0.0
         parent_id: str | None = None
         aborted = False
 
-        for s_idx, (rec, pre, post) in enumerate(steps):
+        for s_idx in range(start_idx, len(steps)):
+            rec, pre, post = steps[s_idx]
             if ctrl.budget_rem < 1400.0:
                 aborted = True
                 break
 
-            gate = ctrl.gate_proposed_action(v_pre=pre.value, v_post_prev=v_prev, sigma=pre.sigma)
+            # Enforce per-issue fork cap so Blind-Spot forking stays selective
+            effective_sigma = pre.sigma if ctrl.total_forks < gating_cfg.max_forks_per_issue else 0.0
+            gate = ctrl.gate_proposed_action(
+                v_pre=pre.value, v_post_prev=v_prev, sigma=effective_sigma
+            )
             if s_idx > 0 and gate.action == "VETO":
                 ctrl.budget_rem = max(0.0, ctrl.budget_rem - 450.0)
                 aborted = True
                 break
 
-            if gate.action == "FORK" and idx_r + 1 < len(rids):
-                # Evaluate sibling branch in parallel isolated worktree & pick higher post-exec V
-                sib_rid = rids[idx_r + 1]
-                sib_steps = rollouts[sib_rid]
-                sib_post = sib_steps[min(s_idx, len(sib_steps) - 1)][2]
-                if sib_post.value > post.value:
-                    aborted = True
-                    break
+            if gate.action == "FORK":
+                # Pick next unexplored sibling branch to probe in parallel isolated worktree
+                next_sib = next((r for r in rids if r not in explored and r != rid), None)
+                if next_sib is not None:
+                    sib_steps = rollouts[next_sib]
+                    probe_idx = min(s_idx, len(sib_steps) - 1)
+                    sib_post = sib_steps[probe_idx][2]
+                    if sib_post.value > post.value:
+                        # Switch seamlessly to winning sibling starting at probe_idx + 1 (no double-charge!)
+                        queue.insert(0, (next_sib, probe_idx + 1, sib_post.value))
+                        if sib_post.value > best_final_v:
+                            best_final_v = sib_post.value
+                            best_rid = next_sib
+                        aborted = True
+                        break
 
             ctrl.budget_rem = max(0.0, ctrl.budget_rem - 1400.0)
             total_steps += 1

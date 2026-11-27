@@ -2,23 +2,32 @@
 
 Integrates directly into OpenAI-compatible, SWE-agent, or OpenHands tool-call loops:
 1. Intercepts a proposed edit (`ProposedEdit`) before applying it permanently.
-2. Incrementally updates the cached `ASTCallGraph` and scores with Pre-Commit `M_pre`.
-3. Enforces the 3-way Pre-Commit gate (`COMMIT`, `VETO` with feedback, or `FORK` 2 isolated worktrees).
-4. On execution, scores with Post-Execution `M_post` and runs additive `V_retry` backtracking,
-   restoring the git working tree, truncating agent message history, and injecting
-   `[Foresight Backtrack Summary]`.
+2. Incrementally updates the cached `ASTCallGraph`, computes real `issue_symbol_cosine`,
+   runs `ruff` on updated Python files, and scores with Pre-Commit `M_pre`.
+3. Enforces the 3-way Pre-Commit gate (`COMMIT`, `VETO` with feedback, or `FORK` 2 isolated
+   git worktrees — returning `FORK_REQUIRED` if no alternative candidate is supplied).
+4. On execution, computes real `traceback_repeat_sim`, scores with Post-Execution `M_post`,
+   and runs additive `V_retry` backtracking, restoring the git working tree, truncating
+   agent message history, and injecting `[Foresight Backtrack Summary]`.
 """
 
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
 from foresight.ast_graph import ASTCallGraph
 from foresight.config import BacktrackConfig, GatingConfig, ModelConfig
-from foresight.features import compute_thrash_ratio, split_source_and_test_diff
+from foresight.features import (
+    compute_issue_symbol_cosine,
+    compute_thrash_ratio,
+    compute_traceback_repeat_sim,
+    run_ruff_error_count,
+    split_source_and_test_diff,
+)
 from foresight.model import ForesightPrediction
 from foresight.tree_search import ForesightTreeController, SearchNode, compute_progress_score
 from foresight.worktree import ContextRollbackState, WorktreeManager
@@ -56,7 +65,7 @@ class ExecutionOutcome:
 class AgentStepResult:
     """Structured result returned to the outer coding agent loop."""
 
-    decision: str  # COMMIT | VETO | FORK_SELECTED | BACKTRACKED
+    decision: str  # COMMIT | VETO | FORK_REQUIRED | FORK_SELECTED | BACKTRACKED
     applied: bool
     backtracked_to_step: int | None
     feedback_message: str | None
@@ -112,6 +121,7 @@ class ForesightAgentWrapper:
         self,
         repo_dir: Path,
         *,
+        issue_text: str = "",
         pre_model: PRMScorer | None = None,
         post_model: PRMScorer | None = None,
         gating_cfg: GatingConfig | None = None,
@@ -120,6 +130,7 @@ class ForesightAgentWrapper:
         worktree_root: Path | None = None,
     ) -> None:
         self.repo_dir = Path(repo_dir).resolve()
+        self.issue_text = issue_text
         self.pre_model: PRMScorer = pre_model or _StaticFallbackScorer(mode="pre")
         self.post_model: PRMScorer = post_model or _StaticFallbackScorer(mode="post")
         self.controller = ForesightTreeController(
@@ -135,10 +146,14 @@ class ForesightAgentWrapper:
         self._history_files: list[set[str]] = []
         self._prev_exit_code = 0
         self._prev_pass_rate = 0.0
+        self._prev_tests_ran = 0
         self._prev_passed = 0
         self._prev_failed = 0
+        self._prev_stderr = ""
         self._best_pass_rate = 0.0
         self._step_commits: dict[int, str] = {}
+        self.last_pre_features: dict[str, Any] = {}
+        self.last_post_features: dict[str, Any] = {}
 
         # Snapshot initial repository HEAD as verified checkpoint s0
         head_sha = self._git_rev_parse("HEAD")
@@ -198,12 +213,28 @@ class ForesightAgentWrapper:
                 fpath.parent.mkdir(parents=True, exist_ok=True)
                 fpath.write_text(content, encoding="utf-8")
 
+    def _compute_ruff_for_updates(self, updates: Mapping[str, str | None]) -> int:
+        py_updates = {k: v for k, v in updates.items() if k.endswith(".py") and v is not None}
+        if not py_updates:
+            return 0
+        with tempfile.TemporaryDirectory(prefix="foresight_ruff_") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            paths: list[Path] = []
+            for rel, code in py_updates.items():
+                p = tmp_root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(code or "", encoding="utf-8")
+                paths.append(p)
+            return run_ruff_error_count(paths, cwd=tmp_root)
+
     def _build_feature_dict(
         self,
         edit: ProposedEdit,
         blast_fan_in: int,
         blast_ok: int,
         blast_cyc: int,
+        touched_symbols: tuple[str, ...],
+        ruff_errors: int,
         *,
         exec_outcome: ExecutionOutcome | None = None,
     ) -> dict[str, Any]:
@@ -214,11 +245,17 @@ class ForesightAgentWrapper:
             valid_repro_test_written=bool(diff_m.test_files),
             best_test_pass_improved=self._best_pass_rate > 0.0,
         )
+        issue_cos = compute_issue_symbol_cosine(
+            self.issue_text,
+            edit.unified_diff or "\n".join(v or "" for v in edit.file_updates.values()),
+            touched_symbols,
+        )
         rec: dict[str, Any] = {
             "step_frac": min(1.0, edit.step_idx / 20.0),
             "tokens_rem_frac": max(0.0, min(1.0, self.controller.budget_rem / 40000.0)),
             "prev_exit_code": self._prev_exit_code,
             "prev_test_pass_rate": self._prev_pass_rate,
+            "prev_tests_ran": self._prev_tests_ran,
             "prog_score": prog,
             "thrash_ratio_prev": compute_thrash_ratio(self._history_files, touched),
             "source_diff_lines": diff_m.source_diff_lines,
@@ -226,17 +263,18 @@ class ForesightAgentWrapper:
             "ast_parse_ok": blast_ok,
             "call_graph_fan_in": blast_fan_in,
             "cyclomatic_delta": blast_cyc,
-            "ruff_new_errors": 0 if blast_ok == 1 else 1,
+            "ruff_new_errors": ruff_errors,
             "unrelated_file_scatter": diff_m.unrelated_file_scatter,
-            "issue_symbol_cosine": 0.4,
+            "issue_symbol_cosine": issue_cos,
         }
         if exec_outcome is not None:
+            tb_sim = compute_traceback_repeat_sim(self._prev_stderr, exec_outcome.stderr)
             rec.update(
                 {
                     "post_exit_code": exec_outcome.exit_code,
                     "delta_tests_passed": exec_outcome.tests_passed - self._prev_passed,
                     "delta_tests_failed": exec_outcome.tests_failed - self._prev_failed,
-                    "traceback_repeat_sim": 0.0,
+                    "traceback_repeat_sim": tb_sim,
                 }
             )
         return rec
@@ -245,14 +283,22 @@ class ForesightAgentWrapper:
         self,
         edit: ProposedEdit,
         run_tests: Callable[[Path], ExecutionOutcome],
+        *,
+        propose_alternative: Callable[[], ProposedEdit] | None = None,
     ) -> AgentStepResult:
-        """Intercept a proposed edit, enforce Pre-Commit gate, execute, and backtrack if needed."""
-        # Evaluate AST blast radius on a cloned graph BEFORE mutating the repo
+        """Intercept a proposed edit, enforce Pre-Commit 3-way gate, execute, and backtrack if needed."""
         probe_graph = self.ast_graph.clone()
         blast = probe_graph.update_files(edit.file_updates)
+        ruff_errs = self._compute_ruff_for_updates(edit.file_updates)
         pre_rec = self._build_feature_dict(
-            edit, blast.call_graph_fan_in, blast.ast_parse_ok, blast.cyclomatic_delta
+            edit,
+            blast.call_graph_fan_in,
+            blast.ast_parse_ok,
+            blast.cyclomatic_delta,
+            blast.touched_symbols,
+            ruff_errs,
         )
+        self.last_pre_features = pre_rec
         pre_pred = self.pre_model.predict_one(pre_rec)
 
         active_node = self.controller.nodes[self.controller.active_node_id or "s0"]
@@ -265,7 +311,8 @@ class ForesightAgentWrapper:
         if gate.action == "VETO":
             fb = (
                 f"[Foresight Pre-Commit Veto] Rejected edit '{edit.action_summary}': "
-                f"{gate.reason} (ast_parse_ok={blast.ast_parse_ok}, fan_in={blast.call_graph_fan_in})."
+                f"{gate.reason} (ast_parse_ok={blast.ast_parse_ok}, fan_in={blast.call_graph_fan_in}, "
+                f"ruff_errors={ruff_errs})."
             )
             self.context.messages.append({"role": "system", "content": fb})
             return AgentStepResult(
@@ -280,6 +327,48 @@ class ForesightAgentWrapper:
                 execution=None,
             )
 
+        if gate.action == "FORK":
+            if propose_alternative is None:
+                fb = (
+                    f"[Foresight Blind-Spot Fork Required] High epistemic uncertainty "
+                    f"(sigma={pre_pred.sigma:.3f}); supply a second candidate edit for 2-worktree evaluation."
+                )
+                self.context.messages.append({"role": "system", "content": fb})
+                return AgentStepResult(
+                    decision="FORK_REQUIRED",
+                    applied=False,
+                    backtracked_to_step=None,
+                    feedback_message=fb,
+                    v_pre=pre_pred.value,
+                    v_post=None,
+                    sigma=pre_pred.sigma,
+                    blast_radius=blast.call_graph_fan_in,
+                    execution=None,
+                )
+            alt_edit = propose_alternative()
+            winner_edit, win_out = self.fork_and_select((edit, alt_edit), run_tests)
+            self._apply_updates_to_dir(self.repo_dir, winner_edit.file_updates)
+            self.ast_graph = ASTCallGraph.from_directory(self.repo_dir)
+            subprocess.run(["git", "add", "."], cwd=str(self.repo_dir), capture_output=True, check=False)
+            subprocess.run(
+                ["git", "commit", "--allow-empty", "-m", f"foresight fork step {winner_edit.step_idx}"],
+                cwd=str(self.repo_dir),
+                capture_output=True,
+                check=False,
+            )
+            self._step_commits[winner_edit.step_idx] = self._git_rev_parse("HEAD")
+            return AgentStepResult(
+                decision="FORK_SELECTED",
+                applied=True,
+                backtracked_to_step=None,
+                feedback_message=f"Selected winning worktree edit: {winner_edit.action_summary}",
+                v_pre=pre_pred.value,
+                v_post=pre_pred.value,
+                sigma=pre_pred.sigma,
+                blast_radius=blast.call_graph_fan_in,
+                execution=win_out,
+            )
+
         # Apply edit to repo and execute test suite
         self._apply_updates_to_dir(self.repo_dir, edit.file_updates)
         self.ast_graph = probe_graph
@@ -292,11 +381,15 @@ class ForesightAgentWrapper:
             blast.call_graph_fan_in,
             blast.ast_parse_ok,
             blast.cyclomatic_delta,
+            blast.touched_symbols,
+            ruff_errs,
             exec_outcome=outcome,
         )
+        self.last_post_features = post_rec
         post_pred = self.post_model.predict_one(post_rec)
 
         total_t = outcome.tests_passed + outcome.tests_failed
+        tests_ran = 1 if total_t > 0 else 0
         cur_pass_rate = (outcome.tests_passed / float(total_t)) if total_t > 0 else self._prev_pass_rate
         improved = cur_pass_rate > self._best_pass_rate
         if improved:
@@ -332,6 +425,7 @@ class ForesightAgentWrapper:
                 failure_trace=outcome.stderr or outcome.stdout,
                 blast_radius=blast.call_graph_fan_in,
             )
+            self._prev_stderr = outcome.stderr
             return AgentStepResult(
                 decision="BACKTRACKED",
                 applied=False,
@@ -356,8 +450,10 @@ class ForesightAgentWrapper:
         self._history_files.append(set(edit.file_updates.keys()))
         self._prev_exit_code = outcome.exit_code
         self._prev_pass_rate = cur_pass_rate
+        self._prev_tests_ran = tests_ran
         self._prev_passed = outcome.tests_passed
         self._prev_failed = outcome.tests_failed
+        self._prev_stderr = outcome.stderr
 
         return AgentStepResult(
             decision="COMMIT",
@@ -387,8 +483,15 @@ class ForesightAgentWrapper:
                 self._apply_updates_to_dir(wt.path, cand.file_updates)
                 out = run_tests(wt.path)
                 probe = self.ast_graph.clone().update_files(cand.file_updates)
+                ruff_e = self._compute_ruff_for_updates(cand.file_updates)
                 rec = self._build_feature_dict(
-                    cand, probe.call_graph_fan_in, probe.ast_parse_ok, probe.cyclomatic_delta, exec_outcome=out
+                    cand,
+                    probe.call_graph_fan_in,
+                    probe.ast_parse_ok,
+                    probe.cyclomatic_delta,
+                    probe.touched_symbols,
+                    ruff_e,
+                    exec_outcome=out,
                 )
                 pred = self.post_model.predict_one(rec)
                 if pred.value > best_v:

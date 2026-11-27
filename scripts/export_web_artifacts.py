@@ -242,9 +242,13 @@ def export_artifacts(
         "count": len(exported_replays),
         "replays": exported_replays,
     }
+    # Honest compute_env: 'cloud_gpu' ONLY when real Colab GPU neural results are present
+    neural_status = str(training_report.get("neural_ensemble", {}).get("status", ""))
+    actual_compute_env = "cloud_gpu" if neural_status == "trained_cloud_gpu" else "local_cpu"
+
     benchmarks_payload = {
         "data_tier": data_tier,
-        "compute_env": "local_cpu" if data_tier != "production" else "cloud_gpu",
+        "compute_env": actual_compute_env,
         "source_dataset": source_dataset,
         "dataset_stats": {
             "num_issues": len(by_issue),
@@ -259,6 +263,9 @@ def export_artifacts(
             "delta_veto": cal_pre.delta_veto,
             "sigma_fork": cal_pre.sigma_fork,
             "veto_precision": cal_pre.veto_precision,
+            "base_failure_rate": cal_pre.base_failure_rate,
+            "veto_recall_on_fail": cal_pre.veto_recall_on_fail,
+            "false_veto_rate_on_pass": cal_pre.false_veto_rate_on_pass,
             "fork_rate": cal_pre.fork_rate,
             "risk_coverage_curve": cal_pre.risk_coverage_curve,
         },

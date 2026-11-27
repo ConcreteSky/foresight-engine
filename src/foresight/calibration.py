@@ -19,7 +19,7 @@ from foresight.schema import build_loro_folds
 
 @dataclass(frozen=True)
 class CalibrationResult:
-    """Calibrated LORO thresholds, cross-repo AUROC, and risk-coverage curve."""
+    """Calibrated LORO thresholds, cross-repo AUROC, imbalance-aware veto stats, and risk-coverage."""
 
     overall_auroc: float
     per_repo_auroc: dict[str, float]
@@ -28,6 +28,9 @@ class CalibrationResult:
     veto_precision: float
     fork_rate: float
     risk_coverage_curve: list[dict[str, float]]
+    base_failure_rate: float = 0.0
+    veto_recall_on_fail: float = 0.0
+    false_veto_rate_on_pass: float = 0.0
 
 
 def compute_selective_risk_coverage(
@@ -152,6 +155,17 @@ def run_loro_calibration(
         y_bad=y_all,
         max_fork_rate=cfg.max_fork_rate,
     )
+    veto_mask = (advantages <= -delta_veto) & (sigmas <= sigma_fork)
+    base_failure_rate = round(float(np.mean(y_all)), 4) if len(y_all) else 0.0
+    n_bad = int(np.sum(y_all == 1))
+    n_good = int(np.sum(y_all == 0))
+    veto_recall_on_fail = (
+        round(float(np.sum(veto_mask & (y_all == 1)) / n_bad), 4) if n_bad > 0 else 0.0
+    )
+    false_veto_rate_on_pass = (
+        round(float(np.sum(veto_mask & (y_all == 0)) / n_good), 4) if n_good > 0 else 0.0
+    )
+
     rc_curve = compute_selective_risk_coverage(
         y_true_bad=y_all,
         risk_scores=np.clip(risk_all / 1.5, 0.0, 1.0),
@@ -167,6 +181,9 @@ def run_loro_calibration(
             veto_precision=veto_prec,
             fork_rate=fork_rate,
             risk_coverage_curve=rc_curve,
+            base_failure_rate=base_failure_rate,
+            veto_recall_on_fail=veto_recall_on_fail,
+            false_veto_rate_on_pass=false_veto_rate_on_pass,
         ),
         final_preds,
     )

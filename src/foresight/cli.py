@@ -52,6 +52,7 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
             "tokens_rem_frac": args.tokens_rem_frac,
             "prev_exit_code": args.prev_exit_code,
             "prev_test_pass_rate": args.prev_test_pass_rate,
+            "prev_tests_ran": 1 if args.prev_test_pass_rate > 0 else 0,
             "prog_score": args.prog_score,
             "thrash_ratio_prev": args.thrash_ratio_prev,
             "source_diff_lines": diff_metrics.source_diff_lines,

@@ -29,6 +29,7 @@ def _sample_record(repo: str, resolved: bool, step_idx: int = 0) -> dict:
         "tokens_rem_frac": 0.67,
         "prev_exit_code": 0 if resolved else 1,
         "prev_test_pass_rate": 0.8 if resolved else 0.1,
+        "prev_tests_ran": 1,
         "prog_score": 2.0 if resolved else 0.0,
         "thrash_ratio_prev": 0.0 if resolved else 0.75,
         "source_diff_lines": 12 if resolved else 180,

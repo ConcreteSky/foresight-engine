@@ -146,3 +146,64 @@ def test_live_agent_wrapper_veto_backtrack_rollback_and_recovery(tmp_path: Path)
     winner, win_out = wrapper.fork_and_select((cand_bad, cand_good), _run_real_pytest)
     assert winner.action_summary == cand_good.action_summary
     assert win_out.exit_code == 0
+
+
+def test_agent_adapter_real_cosine_traceback_and_fork_gate(tmp_path: Path) -> None:
+    """Verify non-hardcoded issue_symbol_cosine, traceback_repeat_sim, and FORK_REQUIRED/FORK_SELECTED."""
+    repo = tmp_path / "fork_repo"
+    _init_sample_git_repo(repo)
+
+    class _HighSigmaScorer:
+        def predict_one(self, record):
+            from foresight.model import ForesightPrediction
+
+            return ForesightPrediction(
+                p_pass=0.6,
+                p_reg=0.1,
+                q_hygiene=0.8,
+                c_rem=2000.0,
+                value=0.72,
+                sigma=0.35,  # Exceeds sigma_fork=0.12 -> triggers FORK
+                delta_tests_next=0.0,
+                delta_thrash_next=0.0,
+                member_values=(0.4, 1.0),
+            )
+
+    wrapper = ForesightAgentWrapper(
+        repo,
+        issue_text="Fix safe_div ZeroDivisionError when denominator is zero",
+        pre_model=_HighSigmaScorer(),
+        gating_cfg=GatingConfig(delta_veto=0.08, sigma_fork=0.12, c_fork=2500.0),
+        worktree_root=tmp_path / "wts_fork",
+    )
+
+    cand1 = ProposedEdit(
+        step_idx=1,
+        action_summary="Handle denominator zero in safe_div",
+        unified_diff="diff --git a/math_ops.py b/math_ops.py\n+++ b/math_ops.py\n+    if b == 0: return None\n",
+        file_updates={
+            "math_ops.py": (
+                "def safe_div(a, b):\n    if b == 0:\n        return None\n    return a / b\n"
+            )
+        },
+    )
+    # Without propose_alternative -> returns FORK_REQUIRED cleanly instead of silently committing
+    res_req = wrapper.step(cand1, _run_real_pytest)
+    assert res_req.decision == "FORK_REQUIRED"
+    assert not res_req.applied
+    # Verify real non-hardcoded issue_symbol_cosine (diff mentions safe_div -> > 0, not hardcoded 0.4)
+    assert wrapper.last_pre_features["issue_symbol_cosine"] > 0.0
+    assert wrapper.last_pre_features["issue_symbol_cosine"] != 0.4
+
+    # With propose_alternative -> runs 2-worktree FORK_SELECTED
+    cand2 = ProposedEdit(
+        step_idx=1,
+        action_summary="Broken alt returning -1",
+        unified_diff="",
+        file_updates={"math_ops.py": "def safe_div(a, b):\n    return -1\n"},
+    )
+    res_sel = wrapper.step(cand1, _run_real_pytest, propose_alternative=lambda: cand2)
+    assert res_sel.decision == "FORK_SELECTED"
+    assert res_sel.applied
+    assert res_sel.execution is not None
+    assert res_sel.execution.exit_code == 0

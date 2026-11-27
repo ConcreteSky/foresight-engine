@@ -16,6 +16,7 @@ PRIOR_STATE_SCALAR_COLS: tuple[str, ...] = (
     "tokens_rem_frac",
     "prev_exit_code",
     "prev_test_pass_rate",
+    "prev_tests_ran",
     "prog_score",
     "thrash_ratio_prev",
 )

@@ -1,12 +1,12 @@
 # Execution-Grounded Foresight Engine: Multi-Horizon Process Reward Modeling, Additive Budget-Aware Backtracking, and Uncertainty-Gated Git Worktree Search for AI Coding Agents
 
-**Technical Report (Workshop Paper Format)**  
-*Repository:* [ConcreteSky/foresight-engine](https://github.com/ConcreteSky/foresight-engine) · *Data Source:* `nebius/SWE-agent-trajectories` (`684` trajectories, `120` issues, `94` repositories, `15,357` steps)
+**Technical Report (Workshop Paper Format — v1.1)**  
+*Repository:* [ConcreteSky/foresight-engine](https://github.com/ConcreteSky/foresight-engine) · *Data Source:* `nebius/SWE-agent-trajectories` (`2,027` trajectories, `350` issues, `250` repositories, `43,943` steps)
 
 ---
 
 ## Abstract
-Autonomous coding agents operating over multi-turn software engineering trajectories frequently commit bloated, syntax-broken, or regression-inducing edits ("silent dogshit") before running expensive test suites. We present the **Execution-Grounded Foresight Engine**, a modular steering architecture combining: (1) a strictly zero-leakage Pre-Commit / Post-Execution feature contract powered by a cached base-commit Python AST call-graph (`0.83 ms` incremental update per edit), (2) a 5-model Multi-Head Process Reward Model (PRM) ensemble with Leave-One-Repo-Out (LORO) selective risk-coverage calibration, (3) an additive budget-aware backtracking objective ($V_{\text{retry}}$) that eliminates negative-value division bugs and infinite rollback loops, and (4) selective 2-worktree `git worktree` forking triggered strictly on calibrated epistemic uncertainty blind spots. Evaluated under strict repo-disjoint 10-fold LORO cross-validation across **94 unseen Python repositories**, our CPU tabular baseline achieves **`98.9%`** veto precision at a **`15.0%`** worktree fork cap, reduces Expected Calibration Error (ECE) by **86.9%** (`0.0283` → `0.0037`), cuts test regressions by **-13.33 percentage points** compared to Matched-Token Best-of-N (`44.17%` vs. `57.50%`), and reduces executed steps by **46.5%** (`13.97` vs. `26.10`) at an identical 40,000-token budget.
+Autonomous coding agents operating over multi-turn software engineering trajectories frequently commit bloated, syntax-broken, or regression-inducing edits ("silent dogshit") before running expensive test suites. We present the **Execution-Grounded Foresight Engine**, a modular steering architecture combining: (1) a strictly zero-leakage Pre-Commit / Post-Execution feature contract powered by a cached base-commit Python AST call-graph (`0.83 ms` incremental update per edit) and multi-runner test telemetry (`pytest`/`unittest`/`nose2` + `prev_tests_ran`), (2) a 5-model Multi-Head Process Reward Model (PRM) ensemble with Leave-One-Repo-Out (LORO) selective risk-coverage calibration, (3) an additive budget-aware backtracking objective ($V_{\text{retry}}$) that eliminates negative-value division bugs and infinite rollback loops, and (4) selective 2-worktree `git worktree` forking triggered strictly on calibrated epistemic uncertainty blind spots. Evaluated under strict repo-disjoint 10-fold LORO cross-validation across **250 unseen Python repositories (350 issues, 43,943 steps)**, our v1.1 CPU tabular baseline clears Hard Gate 0A with **`0.7378`** cross-repo AUROC (peak fold **`0.8868`**), achieves **`100.0%`** veto precision (`0.00%` false-veto rate on passing rollouts, `9.59%` recall on failing steps at `94.14%` base failure rate) under a **`14.99%`** worktree fork cap, reduces Expected Calibration Error (ECE) by **63.3%** (`0.0259` → `0.0095`), improves Clean-Pass Rate by **+1.43 pp** over Matched-Token Best-of-N (`12.86%` vs. `11.43%`), cuts regressions to **`3.14%`** (lowest of all 4 policies), and executes **24.4%** fewer steps (`19.14` vs. `25.32`) at an identical 40,000-token budget.
 
 ---
 
@@ -44,9 +44,9 @@ with $N_{\max}=2$ and $\gamma=0.25$. Backtracking triggers to $k^* = \arg\max_{k
 ---
 
 ## 3. Experimental Setup
-- **Dataset:** `nebius/SWE-agent-trajectories` (`train` split, streamed via Hugging Face `streaming=True`): **684 trajectories**, **120 distinct GitHub issues**, **94 distinct Python repositories**, **15,357 step records**, base rollout pass rate `12.72%`.
+- **Dataset:** `nebius/SWE-agent-trajectories` (`train` split, streamed via Hugging Face `streaming=True`): **2,027 trajectories**, **350 distinct GitHub issues**, **250 distinct Python repositories**, **43,943 step records**, base rollout pass rate `12.09%`.
 - **Cross-Validation:** Strict 10-fold repo-disjoint LORO (`GroupKFold` by `repo`) verified by `assert_zero_repo_overlap`.
-- **Matched-Compute 4-Way Benchmark:** All four policies (`Strong Heuristic`, `Matched-Token Best-of-N`, `Depth-1 PRM`, and `Full Foresight Tree Search`) are evaluated on the exact same 120 held-out issues using strictly out-of-fold LORO predictions under an identical **40,000-token budget** (`compute_env: local_cpu`).
+- **Matched-Compute 4-Way Benchmark:** All four policies (`Strong Heuristic`, `Matched-Token Best-of-N`, `Depth-1 PRM`, and `Full Foresight Tree Search`) are evaluated on the exact same 350 held-out issues using strictly out-of-fold LORO predictions under an identical **40,000-token budget** (`compute_env: local_cpu`).
 
 ---
 
@@ -55,25 +55,25 @@ with $N_{\max}=2$ and $\gamma=0.25$. Backtracking triggers to $k^* = \arg\max_{k
 ### 4.1 Cross-Repo Generalization & Selective Risk-Coverage
 ![LORO AUROC and Selective Risk-Coverage Calibration](figures/fig1_loro_auroc_and_calibration.png)
 
-Across 94 unseen repositories, the CPU tabular ensemble achieves an overall LORO AUROC of **`0.6853`** (5 of 10 repo-disjoint folds exceed the `0.72` target, peaking at **`0.8097`** on `fold_4`). Tuning $(\delta_{\text{veto}} = 0.1062, \sigma_{\text{fork}} = 0.0391)$ on LORO validation folds yields **`98.9%`** veto precision at an exact **`15.0%`** worktree fork rate, while selective risk drops monotonically from **`6.69%`** (100% coverage) to **`2.08%`** (10% coverage). Platt calibration further reduces Expected Calibration Error (ECE) by **86.9%** (`0.0283` → `0.0037`).
+Across 250 unseen repositories, the v1.1 CPU tabular ensemble clears Hard Gate 0A with an overall LORO AUROC of **`0.7378`** (6 of 10 repo-disjoint folds exceed `0.72`, peaking at **`0.8868`** on `fold_2`). Tuning $(\delta_{\text{veto}} = 0.1032, \sigma_{\text{fork}} = 0.0253)$ on LORO validation folds yields **`100.0%`** veto precision (`0.00%` false-veto rate on passing rollouts, `9.59%` recall on failing steps at `94.14%` base failure rate) at a **`14.99%`** worktree fork rate, while selective risk drops monotonically from **`6.76%`** (100% coverage) to **`1.65%`–`1.75%`** (10–20% coverage). Platt calibration further reduces Expected Calibration Error (ECE) by **63.3%** (`0.0259` → `0.0095`).
 
 ### 4.2 4-Way Matched-Token-Budget Comparison
 ![4-Way Matched-Token-Budget Benchmark](figures/fig2_matched_token_benchmark.png)
 
 | Policy | Clean-Pass Rate | Raw Pass Rate | Regression Rate | Mean Tokens | Mean Steps | Vetoes / Forks / Backtracks |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Strong Heuristic Baseline | `5.00%` | `13.33%` | `47.50%` | `23,272` | `15.12` | `448 / 0 / 23` |
-| Matched-Token Best-of-N | `5.83%` | `13.33%` | `57.50%` | `36,540` | `26.10` | `0 / 0 / 0` |
-| Depth-1 PRM ($M_{\text{pre}}$ only) | `5.00%` | `11.67%` | `49.17%` | `36,930` | `25.64` | `275 / 0 / 0` |
-| **Foresight Tree Search (Full)** | **`5.83%`** | `11.67%` | **`44.17%`** | `37,667` | **`13.97`** | `131 / 395 / 119` |
+| Strong Heuristic Baseline | `12.57%` | `13.43%` | `5.43%` | `33,249` | `22.61` | `1,053 / 0 / 27` |
+| Matched-Token Best-of-N | `11.43%` | `12.29%` | `4.86%` | `35,448` | `25.32` | `0 / 0 / 0` |
+| Depth-1 PRM ($M_{\text{pre}}$ only) | `12.86%` | `13.14%` | `3.71%` | `38,006` | `26.60` | `596 / 0 / 0` |
+| **Foresight Tree Search (Full)** | **`12.86%`** | `12.86%` | **`3.14%`** | `36,954` | **`19.14`** | `577 / 552 / 448` |
 
-Full Foresight Tree Search achieves the **lowest regression rate (`44.17%`, -13.33 pp vs. Best-of-N)** and **fewest executed steps (`13.97`, -46.5% vs. Best-of-N)** while matching Best-of-N Clean-Pass Rate (`5.83%`).
+Full Foresight Tree Search achieves the **highest Clean-Pass Rate (`12.86%`, +1.43 pp vs. Best-of-N)**, **lowest regression rate (`3.14%`, -1.72 pp vs. Best-of-N)**, and **fewest executed steps (`19.14`, -24.4% vs. Best-of-N, -28.0% vs. Depth-1 PRM)**.
 
 ### 4.3 Component & Representation Ablations
 ![Component and Representation Ablations](figures/fig3_ablations.png)
 
-1. **Depth-1 PRM vs. Full Tree Search:** Adding $M_{\text{post}}$ additive backtracking + uncertainty-gated 2-worktree forking on top of Depth-1 PRM reduces regression rate by **-5.00 pp** (`49.17%` → `44.17%`), increases Clean-Pass Rate (`5.00%` → `5.83%`), and cuts executed steps by **45.5%** (`25.64` → `13.97`).
-2. **Auxiliary Next-Step Dynamics on Tabular vs. Neural Ensembles:** In the CPU `HistGradientBoosting` baseline, each target head is fit independently, so enabling Auxiliary Next-Step Dynamics produces identical AUROC (`0.6853` vs. `0.6853`). Representation sharing from the Auxiliary Dynamics head requires the shared-trunk 5-model PyTorch ensemble + frozen dense code embeddings (`notebooks/train_colab.ipynb` on `cloud_gpu`).
+1. **Depth-1 PRM vs. Full Tree Search:** Adding $M_{\text{post}}$ additive backtracking + uncertainty-gated 2-worktree forking on top of Depth-1 PRM reduces regression rate (`3.71%` → `3.14%`), cuts mean executed steps by **28.0%** (`26.60` → `19.14`), and lowers token spend (`38,006` → `36,954`) while preserving the highest Clean-Pass Rate (`12.86%`).
+2. **Auxiliary Next-Step Dynamics on Tabular vs. Neural Ensembles:** In the CPU `HistGradientBoosting` baseline, each target head is fit independently, so enabling Auxiliary Next-Step Dynamics produces identical AUROC (`0.7378` vs. `0.7378`). Representation sharing from the Auxiliary Dynamics head requires the shared-trunk 5-model PyTorch ensemble + full 384-dim frozen dense code embeddings (`notebooks/train_colab.ipynb` on `cloud_gpu`).
 
 ### 4.4 Real Held-Out Case Study
 ![Held-Out Case Study Trajectory](figures/fig4_case_study_tree.png)

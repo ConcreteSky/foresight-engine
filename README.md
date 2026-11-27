@@ -53,25 +53,26 @@ Proposed Edit (unified diff)
 
 ---
 
-## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, `local_cpu`)
+## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, `local_cpu`, v1.1)
 
-Evaluated on **684 real multi-rollout trajectories** (**120 issues**, **94 distinct Python repos**, **15,357 step records**) under strict repo-disjoint 10-fold LORO cross-validation at an identical **40,000-token budget**:
+Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 distinct Python repos**, **43,943 step records**) under strict repo-disjoint 10-fold LORO cross-validation at an identical **40,000-token budget**:
 
-### Gate 0A — Cross-Repo LORO Calibration (CPU Tabular Baseline)
+### Gate 0A — Cross-Repo LORO Calibration (**PASSED: `0.7378 >= 0.72`**)
 | Metric | Verified Value |
 | :--- | :---: |
-| Overall Cross-Repo AUROC (94 repos, zero overlap) | **`0.6853`** *(5/10 folds $\ge 0.72$, peak `0.8097`)* |
-| Calibrated Veto Precision ($\delta_{\text{veto}}=0.1062, \sigma_{\text{fork}}=0.0391$) | **`98.9%`** |
-| Worktree Fork Rate | **`15.0%`** (meets $\le 15\%$ cap) |
-| Selective Risk (10% → 100% coverage) | **`2.08%` → `6.69%`** |
+| Overall Cross-Repo AUROC (250 repos, zero overlap) | **`0.7378`** *(6/10 folds $\ge 0.72$, peak `0.8868`)* |
+| Calibrated Veto Precision / Base Failure Rate | **`100.0%`** / `94.14%` |
+| Veto Recall on Failing Steps / False-Veto Rate on Wins | **`9.59%`** / **`0.00%`** |
+| Worktree Fork Rate | **`14.99%`** (meets $\le 15\%$ cap; $\delta=0.1032, \sigma=0.0253$) |
+| Selective Risk (10% → 100% coverage) / ECE | **`1.75%` → `6.76%`** / **`0.0259` → `0.0095`** |
 
-### Gate 0B — 4-Way Matched-Token-Budget Comparison (120 Held-Out Issues)
+### Gate 0B — 4-Way Matched-Token-Budget Comparison (350 Held-Out Issues)
 | Policy | Clean-Pass Rate | Raw Pass Rate | Regression Rate | Mean Tokens | Mean Steps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Strong Heuristic Baseline | `5.00%` | `13.33%` | `47.50%` | `23,272` | `15.12` |
-| Matched-Token Best-of-N | `5.83%` | `13.33%` | `57.50%` | `36,540` | `26.10` |
-| Depth-1 PRM ($M_{\text{pre}}$ only) | `5.00%` | `11.67%` | `49.17%` | `36,930` | `25.64` |
-| **Foresight Tree Search (Full)** | **`5.83%`** | `11.67%` | **`44.17%`** | `37,667` | **`13.97`** |
+| Strong Heuristic Baseline | `12.57%` | `13.43%` | `5.43%` | `33,249` | `22.61` |
+| Matched-Token Best-of-N | `11.43%` | `12.29%` | `4.86%` | `35,448` | `25.32` |
+| Depth-1 PRM ($M_{\text{pre}}$ only) | `12.86%` | `13.14%` | `3.71%` | `38,006` | `26.60` |
+| **Foresight Tree Search (Full)** | **`12.86%`** | `12.86%` | **`3.14%`** | `36,954` | **`19.14`** |
 
 Full per-fold breakdowns and ablation analysis are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
@@ -146,9 +147,9 @@ For full `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` dense code em
 ---
 
 ## Honest Known Limitations
-1. **CPU Tabular AUROC Below `0.72` Target (`0.6853`):** Without dense code embeddings (`bge-small` / `Qwen-Coder` on `cloud_gpu`), static AST/diff features alone generalize unevenly to domain-shifted repositories such as `iterative/dvc` (`0.4860`), even though 5/10 repo-disjoint folds exceed `0.72` (up to `0.8097`).
-2. **Independent Tree Heads for Auxiliary Dynamics:** In the CPU `HistGradientBoosting` baseline, each target head is fit independently, so the Auxiliary Next-Step Dynamics head provides no shared-trunk regularization gain (`0.6853` vs. `0.6853`). Shared-trunk gains require the PyTorch ensemble in `notebooks/train_colab.ipynb`.
-3. **Offline Multi-Rollout Replay for Exp 0B:** The 120-issue 4-way benchmark evaluates policies over real logged SWE-agent sibling rollouts under matched token budgets rather than live LLM re-generation inside Docker containers.
+1. **Independent Tree Heads for Auxiliary Dynamics (CPU Baseline):** In the CPU `HistGradientBoosting` baseline (`0.7378` AUROC), each target head is fit independently, so the Auxiliary Next-Step Dynamics head provides no shared-trunk regularization gain (`0.7378` vs. `0.7378`). Shared-trunk gains plus full 384-dim `BAAI/bge-small-en-v1.5` embeddings across `diff_emb`, `prev_stderr_emb`, and `post_stderr_emb` require running [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on `cloud_gpu`.
+2. **Partial Bare-Mirror Coverage Locally:** In the local CPU run, 5 representative repositories are bare-mirrored under `data/repo_mirrors/` (`208` steps with non-zero repo-wide `call_graph_fan_in`); passing `--clone-missing` mirrors all 250 repositories.
+3. **Offline Multi-Rollout Replay for Exp 0B:** The 350-issue 4-way benchmark evaluates policies over real logged SWE-agent sibling rollouts under matched token budgets rather than live LLM token re-generation inside Docker containers.
 
 ## Documentation & License
 - [Technical Report (Workshop Paper + 4 Figures)](docs/TECHNICAL_REPORT.md)
