@@ -1,0 +1,312 @@
+{
+  "data_tier": "production",
+  "compute_env": "cloud_gpu",
+  "source_dataset": "nebius/SWE-agent-trajectories",
+  "dataset_stats": {
+    "num_issues": 120,
+    "num_trajectories": 684,
+    "num_step_records": 15357,
+    "num_repos": 94,
+    "repos": [
+      "AnalogJ/lexicon",
+      "Azure/azure-functions-python-worker",
+      "Backblaze/B2_Command_Line_Tool",
+      "DCC-Lab/RayTracing",
+      "J-CPelletier/webcomix",
+      "Melevir/cognitive_complexity",
+      "PyCQA/pyflakes",
+      "RDFLib/rdflib",
+      "ReproNim/reproman",
+      "ShawHahnLab/igseq",
+      "Shoobx/mypy-zope",
+      "TACC/agavepy",
+      "TheFriendlyCoder/pyjen",
+      "absent1706/sqlalchemy-mixins",
+      "ahawker/ulid",
+      "airspeed-velocity/asv",
+      "ameily/cincoconfig",
+      "andialbrecht/sqlparse",
+      "asottile/pyupgrade",
+      "astarte-platform/astarte-device-sdk-python",
+      "auth0/auth0-python",
+      "aws-cloudformation/cloudformation-cli-python-plugin",
+      "benjamincorcoran/sasdocs",
+      "betodealmeida/shillelagh",
+      "bihealth/biomedsheets",
+      "canonical/charmcraft",
+      "casbin/pycasbin",
+      "cekit/cekit",
+      "cookiecutter/cookiecutter",
+      "cytomining/pycytominer",
+      "dandi/dandi-cli",
+      "dask/dask-jobqueue",
+      "datosgobar/pydatajson",
+      "delph-in/pydelphin",
+      "docker/docker-py",
+      "eEcoLiDAR/laserchicken",
+      "eWaterCycle/grpc4bmi",
+      "ebroecker/canmatrix",
+      "facelessuser/pymdown-extensions",
+      "fair-workflows/nanopub",
+      "fairlearn/fairlearn",
+      "fatiando/pooch",
+      "geopandas/geopandas",
+      "gibsramen/evident",
+      "glotzerlab/signac",
+      "google/latexify_py",
+      "google/mobly",
+      "googleapis/python-api-core",
+      "hugovk/pypistats",
+      "iris-hep/func_adl",
+      "iterative/dvc",
+      "joke2k/django-environ",
+      "joke2k/faker",
+      "just-work/fffw",
+      "konradhalas/dacite",
+      "marshmallow-code/apispec-webframeworks",
+      "matchms/matchms",
+      "meerk40t/svgelements",
+      "multiply-org/multiply-ui",
+      "networkx/networkx",
+      "nipy/nipype",
+      "nose-devs/nose2",
+      "oasis-open/cti-python-stix2",
+      "omni-us/jsonargparse",
+      "package-url/packageurl-python",
+      "pact-foundation/pact-python",
+      "peterbe/premailer",
+      "pimutils/khal",
+      "planetlabs/planet-client-python",
+      "ppizarror/pygame-menu",
+      "pre-commit/pre-commit",
+      "pvlib/pvlib-python",
+      "pydantic/pydantic",
+      "pydicom/pydicom",
+      "pylhc/generic_parser",
+      "pylint-dev/astroid",
+      "python-visualization/folium",
+      "pyvista/pyvista",
+      "ramonsaraiva/pubg-python",
+      "rapidpro/rapidpro-python",
+      "reata/sqllineage",
+      "repobee/repobee-feedback",
+      "robotpy/robotpy-cppheaderparser",
+      "rust-lang/highfive",
+      "santoshphilip/eppy",
+      "scikit-hep/cabinetry",
+      "scrapy/itemadapter",
+      "serge-sans-paille/beniget",
+      "serge-sans-paille/gast",
+      "sqlfluff/sqlfluff",
+      "tehmaze/ansi",
+      "tempoCollaboration/OQuPy",
+      "tobymao/sqlglot",
+      "wireservice/agate"
+    ]
+  },
+  "loro_calibration": {
+    "overall_auroc": 0.6853,
+    "per_repo_auroc": {
+      "iterative/dvc": 0.486,
+      "fold_2 (9 repos)": 0.6039,
+      "fold_3 (9 repos)": 0.7968,
+      "fold_4 (10 repos)": 0.8097,
+      "fold_5 (10 repos)": 0.6815,
+      "fold_6 (11 repos)": 0.6737,
+      "fold_7 (11 repos)": 0.6369,
+      "fold_8 (11 repos)": 0.731,
+      "fold_9 (11 repos)": 0.7819,
+      "fold_10 (11 repos)": 0.7352
+    },
+    "delta_veto": 0.1062,
+    "sigma_fork": 0.03905,
+    "veto_precision": 0.989,
+    "fork_rate": 0.15,
+    "risk_coverage_curve": [
+      {
+        "coverage": 0.1,
+        "selective_risk": 0.0208,
+        "max_sigma": 0.00635
+      },
+      {
+        "coverage": 0.2,
+        "selective_risk": 0.0293,
+        "max_sigma": 0.00852
+      },
+      {
+        "coverage": 0.3,
+        "selective_risk": 0.0315,
+        "max_sigma": 0.01064
+      },
+      {
+        "coverage": 0.4,
+        "selective_risk": 0.0342,
+        "max_sigma": 0.0131
+      },
+      {
+        "coverage": 0.5,
+        "selective_risk": 0.0327,
+        "max_sigma": 0.01619
+      },
+      {
+        "coverage": 0.6,
+        "selective_risk": 0.0342,
+        "max_sigma": 0.02003
+      },
+      {
+        "coverage": 0.7,
+        "selective_risk": 0.037,
+        "max_sigma": 0.02539
+      },
+      {
+        "coverage": 0.8,
+        "selective_risk": 0.0411,
+        "max_sigma": 0.03302
+      },
+      {
+        "coverage": 0.9,
+        "selective_risk": 0.0489,
+        "max_sigma": 0.04855
+      },
+      {
+        "coverage": 1.0,
+        "selective_risk": 0.0669,
+        "max_sigma": 0.24285
+      }
+    ]
+  },
+  "training_report": {
+    "data_tier": "local_cpu_baseline",
+    "compute_env": "local_cpu",
+    "num_step_records": 15357,
+    "num_repos": 94,
+    "hard_gate_0a_target_auroc": 0.72,
+    "tabular_baseline": {
+      "overall_auroc": 0.6853,
+      "overall_auroc_no_aux": 0.6853,
+      "per_repo_auroc": {
+        "iterative/dvc": 0.486,
+        "fold_2 (9 repos)": 0.6039,
+        "fold_3 (9 repos)": 0.7968,
+        "fold_4 (10 repos)": 0.8097,
+        "fold_5 (10 repos)": 0.6815,
+        "fold_6 (11 repos)": 0.6737,
+        "fold_7 (11 repos)": 0.6369,
+        "fold_8 (11 repos)": 0.731,
+        "fold_9 (11 repos)": 0.7819,
+        "fold_10 (11 repos)": 0.7352
+      },
+      "delta_veto": 0.1062,
+      "sigma_fork": 0.03905,
+      "veto_precision": 0.989,
+      "fork_rate": 0.15,
+      "risk_coverage_curve": [
+        {
+          "coverage": 0.1,
+          "selective_risk": 0.0208,
+          "max_sigma": 0.00635
+        },
+        {
+          "coverage": 0.2,
+          "selective_risk": 0.0293,
+          "max_sigma": 0.00852
+        },
+        {
+          "coverage": 0.3,
+          "selective_risk": 0.0315,
+          "max_sigma": 0.01064
+        },
+        {
+          "coverage": 0.4,
+          "selective_risk": 0.0342,
+          "max_sigma": 0.0131
+        },
+        {
+          "coverage": 0.5,
+          "selective_risk": 0.0327,
+          "max_sigma": 0.01619
+        },
+        {
+          "coverage": 0.6,
+          "selective_risk": 0.0342,
+          "max_sigma": 0.02003
+        },
+        {
+          "coverage": 0.7,
+          "selective_risk": 0.037,
+          "max_sigma": 0.02539
+        },
+        {
+          "coverage": 0.8,
+          "selective_risk": 0.0411,
+          "max_sigma": 0.03302
+        },
+        {
+          "coverage": 0.9,
+          "selective_risk": 0.0489,
+          "max_sigma": 0.04855
+        },
+        {
+          "coverage": 1.0,
+          "selective_risk": 0.0669,
+          "max_sigma": 0.24285
+        }
+      ]
+    },
+    "neural_ensemble": {
+      "status": "torch_not_installed_run_on_colab",
+      "note": "Run notebooks/train_colab.ipynb on Colab Pro (cloud_gpu) for 5-model PyTorch ensemble."
+    }
+  },
+  "four_way_benchmark": {
+    "strong_heuristic": {
+      "policy": "strong_heuristic",
+      "num_issues": 120,
+      "clean_pass_rate": 0.05,
+      "raw_pass_rate": 0.1333,
+      "regression_rate": 0.475,
+      "mean_tokens_used": 23271.7,
+      "mean_steps": 15.12,
+      "total_vetoes": 448,
+      "total_forks": 0,
+      "total_backtracks": 23
+    },
+    "matched_token_best_of_n": {
+      "policy": "matched_token_best_of_n",
+      "num_issues": 120,
+      "clean_pass_rate": 0.0583,
+      "raw_pass_rate": 0.1333,
+      "regression_rate": 0.575,
+      "mean_tokens_used": 36540.0,
+      "mean_steps": 26.1,
+      "total_vetoes": 0,
+      "total_forks": 0,
+      "total_backtracks": 0
+    },
+    "depth1_prm": {
+      "policy": "depth1_prm",
+      "num_issues": 120,
+      "clean_pass_rate": 0.05,
+      "raw_pass_rate": 0.1167,
+      "regression_rate": 0.4917,
+      "mean_tokens_used": 36929.6,
+      "mean_steps": 25.64,
+      "total_vetoes": 275,
+      "total_forks": 0,
+      "total_backtracks": 0
+    },
+    "foresight_tree_search": {
+      "policy": "foresight_tree_search",
+      "num_issues": 120,
+      "clean_pass_rate": 0.0583,
+      "raw_pass_rate": 0.1167,
+      "regression_rate": 0.4417,
+      "mean_tokens_used": 37666.7,
+      "mean_steps": 13.97,
+      "total_vetoes": 131,
+      "total_forks": 395,
+      "total_backtracks": 119
+    }
+  },
+  "token_budget": 40000.0
+}

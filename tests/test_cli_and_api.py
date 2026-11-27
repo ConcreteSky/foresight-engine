@@ -1,0 +1,136 @@
+"""Tests for CLI middleware (`foresight`) and FastAPI Vercel entrypoint (`api/index.py`)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from fastapi.routing import APIRoute
+
+from foresight.api import create_app
+from foresight.cli import main as cli_main
+
+
+def _get_route_endpoint(app, path: str):
+    for route in app.routes:
+        if isinstance(route, APIRoute) and route.path == path:
+            return route.endpoint
+    raise AssertionError(f"Route not registered on FastAPI app: {path}")
+
+
+def test_cli_eval_step_json(tmp_path: Path, capsys) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "mod.py").write_text("def foo(x):\n    return x + 1\n", encoding="utf-8")
+    diff_file = tmp_path / "edit.diff"
+    diff_file.write_text(
+        "diff --git a/mod.py b/mod.py\n"
+        "--- a/mod.py\n"
+        "+++ b/mod.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def foo(x):\n"
+        "-    return x + 1\n"
+        "+    return x + 2\n",
+        encoding="utf-8",
+    )
+
+    rc = cli_main(["eval-step", "--diff", str(diff_file), "--repo-dir", str(repo), "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decision"] in {"COMMIT", "VETO", "FORK"}
+    assert out["ast_parse_ok"] == 1
+    assert out["source_diff_lines"] == 2
+    assert out["test_diff_lines"] == 0
+
+
+def test_api_endpoints_and_privacy_contract(tmp_path: Path, monkeypatch) -> None:
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir()
+    (artifacts_dir / "trajectories.json").write_text(
+        json.dumps(
+            {
+                "data_tier": "local_smoke",
+                "count": 1,
+                "trajectories": [
+                    {
+                        "instance_id": "org__repo-42",
+                        "repo": "org/repo",
+                        "base_commit": "abc1234",
+                        "num_rollouts": 2,
+                        "max_steps": 2,
+                        "has_resolved_rollout": True,
+                        "source_dataset": "nebius/SWE-agent-trajectories",
+                        "nodes": [
+                            {
+                                "node_id": "r1__s0",
+                                "rollout_id": "r1",
+                                "step_idx": 0,
+                                "parent_id": None,
+                                "branch_type": "golden_path",
+                                "action_summary": "Fix off-by-one",
+                                "p_pass": 0.82,
+                                "p_reg": 0.08,
+                                "q_hygiene": 0.91,
+                                "value_pre": 0.78,
+                                "value_post": 0.81,
+                                "sigma": 0.04,
+                                "call_graph_fan_in": 3,
+                                "source_diff_lines": 6,
+                                "test_diff_lines": 12,
+                                "ast_parse_ok": 1,
+                                "ruff_new_errors": 0,
+                                "gate_action": "COMMIT",
+                                "ground_truth_resolved": True,
+                                "diff_excerpt": "+return x + 1",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (artifacts_dir / "benchmarks.json").write_text(
+        json.dumps({"data_tier": "local_smoke", "compute_env": "local_cpu"}),
+        encoding="utf-8",
+    )
+    (artifacts_dir / "replays.json").write_text(
+        json.dumps({"data_tier": "local_smoke", "count": 0, "replays": []}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("FORESIGHT_ARTIFACTS_DIR", str(artifacts_dir))
+
+    app = create_app()
+
+    health = _get_route_endpoint(app, "/api/health")().model_dump()
+    assert health["status"] == "ok"
+    assert health["artifacts_ready"] is True
+    # Strict privacy: no OS/hardware/path leakage in health payload
+    health_str = json.dumps(health).lower()
+    for forbidden in ("win" + "dows", "gpu", "cpu_model", "users\\", "hostname"):
+        assert forbidden not in health_str
+    assert set(health.keys()) == {"status", "service", "version", "artifacts_ready", "data_tier"}
+
+    traj = _get_route_endpoint(app, "/api/trajectories")().model_dump()
+    assert traj["count"] == 1
+
+    one = _get_route_endpoint(app, "/api/trajectories/{instance_id}")("org__repo-42").model_dump()
+    assert one["repo"] == "org/repo"
+
+    bench = _get_route_endpoint(app, "/api/benchmarks")()
+    assert bench["compute_env"] == "local_cpu"
+
+
+def test_vercel_api_entrypoint_has_no_heavy_ml_imports() -> None:
+    root = Path(__file__).resolve().parents[1]
+    api_source = (root / "src" / "foresight" / "api.py").read_text(encoding="utf-8")
+    for heavy in ("import torch", "import duckdb", "import numpy", "import sklearn", "import lightgbm"):
+        assert heavy not in api_source
+    assert (root / "api" / "index.py").exists()
+    # Ensure api/index.py imports cleanly
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    import api.index as vercel_entry
+
+    assert vercel_entry.app is not None
