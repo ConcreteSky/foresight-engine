@@ -128,7 +128,7 @@ if result.decision in {"VETO", "BACKTRACKED"}:
 ```bash
 python -m venv .venv
 # Activate .venv, then:
-pip install -e ".[dev]"
+pip install -e ".[local,dev]"
 pytest
 
 # Full local CPU pipeline (350 issues / 2,027 real trajectories across 250 repos)
