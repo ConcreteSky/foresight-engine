@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from "react";
 import {
+  generateLiveBranches,
   loadGitHubProject,
   runBranchForesight,
   type BranchForesightResponsePayload,
   type BranchTreeNode,
+  type BYOKProvider,
+  type CandidateDiffPayload,
   type TrajectoryTree,
 } from "../api/client";
 
@@ -31,22 +34,50 @@ const DEFAULT_DIFF = [
   "+    if not raw or not raw.strip():",
   "+        return {}",
   "     return {'raw': raw.strip()}",
+  "diff --git a/tests/test_records.py b/tests/test_records.py",
+  "--- /dev/null",
+  "+++ b/tests/test_records.py",
+  "@@ -0,0 +1,5 @@",
+  "+from parser.records import parse_record",
+  "+",
+  "+def test_empty_record():",
+  "+    assert parse_record('') == {}",
+  "+    assert parse_record('   ') == {}",
 ].join("\n");
 
+const PROVIDER_PLACEHOLDERS: Record<BYOKProvider, string> = {
+  openai: "gpt-4o-mini",
+  gemini: "gemini-2.0-flash",
+  groq: "llama-3.3-70b-versatile",
+  openrouter: "openai/gpt-4o-mini",
+};
+
 export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
-  const [projectName, setProjectName] = useState<string>("Workspace (drop your folder or load GitHub repo)");
+  const [mode, setMode] = useState<"compare" | "byok">("compare");
+  const [projectName, setProjectName] = useState<string>(
+    "Workspace (drop your folder or load GitHub repo)"
+  );
   const [issue, setIssue] = useState<string>(
     "Handle empty whitespace strings in parse_record without breaking api/cli/worker callers."
   );
   const [files, setFiles] = useState<Record<string, string>>(DEFAULT_PROJECT_FILES);
   const [activeFile, setActiveFile] = useState<string>(Object.keys(DEFAULT_PROJECT_FILES)[0]);
-  const [diff, setDiff] = useState<string>(DEFAULT_DIFF);
 
-  // Explicit gating & backtrack controls (NO silent auto-debounce!)
+  // Mode A: 1-3 real candidate patches (when 1 patch, backend runs real hunk/file ablation)
+  const [patches, setPatches] = useState<CandidateDiffPayload[]>([
+    { id: "branch_1", label: "Patch A", proposed_diff: DEFAULT_DIFF },
+  ]);
+  const [activePatchIdx, setActivePatchIdx] = useState<number>(0);
+
+  // Mode B: BYOK state (strictly React in-memory state — NEVER persisted to localStorage)
+  const [provider, setProvider] = useState<BYOKProvider>("openai");
+  const [apiKey, setApiKey] = useState<string>("");
+  const [modelName, setModelName] = useState<string>("");
+
+  // Explicit gating controls (NO silent auto-debounce!)
   const [deltaVeto, setDeltaVeto] = useState<number>(0.1032);
   const [sigmaFork, setSigmaFork] = useState<number>(0.0253);
   const [tokenBudget, setTokenBudget] = useState<number>(40000);
-  const [nMax, setNMax] = useState<number>(2);
 
   // Ingestion state
   const [githubUrl, setGithubUrl] = useState<string>("");
@@ -62,27 +93,55 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-
-  // Custom follow-up step appending
-  const [customSteps, setCustomSteps] = useState<
-    Array<{ parent_node_id: string; action_summary: string; proposed_diff: string }>
-  >([]);
-  const [followUpSummary, setFollowUpSummary] = useState<string>("");
-  const [followUpDiff, setFollowUpDiff] = useState<string>("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const markDirty = () => setDirty(true);
 
-  const handleRunForesight = async (
-    overrideCustom?: Array<{ parent_node_id: string; action_summary: string; proposed_diff: string }>
-  ) => {
+  const activePatch = patches[activePatchIdx] ?? patches[0];
+
+  const updateActivePatchDiff = (val: string) => {
+    setPatches((prev) =>
+      prev.map((p, idx) => (idx === activePatchIdx ? { ...p, proposed_diff: val } : p))
+    );
+    markDirty();
+  };
+
+  const handleAddPatchTab = () => {
+    if (patches.length >= 3) return;
+    const letter = patches.length === 1 ? "B" : "C";
+    const nextIdx = patches.length;
+    setPatches((prev) => [
+      ...prev,
+      {
+        id: `branch_${nextIdx + 1}`,
+        label: `Patch ${letter}`,
+        proposed_diff: prev[0]?.proposed_diff ?? "",
+      },
+    ]);
+    setActivePatchIdx(nextIdx);
+    markDirty();
+  };
+
+  const handleRemovePatchTab = (idxToRemove: number) => {
+    if (patches.length <= 1) return;
+    setPatches((prev) => prev.filter((_, i) => i !== idxToRemove));
+    setActivePatchIdx((curr) => Math.max(0, curr >= idxToRemove ? curr - 1 : curr));
+    markDirty();
+  };
+
+  const handleRunForesight = async () => {
     setLoading(true);
     setError(null);
-    const stepsToSend = overrideCustom ?? customSteps;
     try {
+      const nonEmptyPatches = patches.filter((p) => p.proposed_diff.trim().length > 0);
+      if (nonEmptyPatches.length === 0) {
+        throw new Error("Enter at least one unified diff before running Foresight.");
+      }
       const res = await runBranchForesight({
         issue_description: issue,
         repo_files: files,
-        proposed_diff: diff,
+        proposed_diff: nonEmptyPatches[0].proposed_diff,
+        candidates: nonEmptyPatches.length > 1 ? nonEmptyPatches : undefined,
         gating: {
           delta_veto: deltaVeto,
           sigma_fork: sigmaFork,
@@ -91,17 +150,48 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
         backtrack: {
           gamma_fail: 0.25,
           delta_hyst: 0.06,
-          n_max: nMax,
+          n_max: 2,
         },
-        custom_next_steps: stepsToSend,
       });
       if (result) setPrevSummary(result.summary);
       setResult(res);
       setRunCount((c) => c + 1);
       setDirty(false);
-      setSelectedNodeId(res.tree_nodes[1]?.node_id ?? res.tree_nodes[0]?.node_id ?? null);
+      setSelectedNodeId(res.summary.recommended_node_id ?? res.tree_nodes[1]?.node_id ?? "s0");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Branching evaluation failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGenerateLiveBranches = async () => {
+    if (!apiKey.trim()) {
+      setError("Enter your provider API key to generate 3 live competing LLM branches.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await generateLiveBranches({
+        provider,
+        api_key: apiKey.trim(),
+        model: modelName.trim() || undefined,
+        issue_description: issue,
+        repo_files: files,
+        gating: {
+          delta_veto: deltaVeto,
+          sigma_fork: sigmaFork,
+          token_budget: tokenBudget,
+        },
+      });
+      if (result) setPrevSummary(result.summary);
+      setResult(res);
+      setRunCount((c) => c + 1);
+      setDirty(false);
+      setSelectedNodeId(res.summary.recommended_node_id ?? res.tree_nodes[1]?.node_id ?? "s0");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Live LLM branching failed");
     } finally {
       setLoading(false);
     }
@@ -149,18 +239,20 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
     setProjectName(`Local Folder: ${rootFolder} (${keys.length} .py files)`);
     setFiles(loaded);
     setActiveFile(keys[0]);
-    if (loadedDiff) setDiff(loadedDiff);
-    setCustomSteps([]);
+    if (loadedDiff) {
+      setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: loadedDiff }]);
+      setActivePatchIdx(0);
+    }
     setIngestStatus(`Loaded ${keys.length} Python files locally (zero upload until Run Foresight).`);
     setDirty(true);
     setIngesting(false);
   };
 
-  // 2. Public GitHub Repo or PR URL Loader
+  // 2. Public GitHub Repo or PR URL Loader (parallel server-side AST fetch)
   const handleLoadGitHub = async () => {
     if (!githubUrl.trim()) return;
     setIngesting(true);
-    setIngestStatus("Indexing public GitHub repository AST…");
+    setIngestStatus("Indexing public GitHub repository AST in parallel…");
     setError(null);
     try {
       const data = await loadGitHubProject(githubUrl.trim());
@@ -170,16 +262,18 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
       );
       setFiles(data.files);
       setActiveFile(keys[0] ?? "");
-      if (data.diff) setDiff(data.diff);
+      if (data.diff) {
+        setPatches([{ id: "branch_1", label: "PR Diff", proposed_diff: data.diff }]);
+        setActivePatchIdx(0);
+      }
       setIssue(
         data.pr_number
           ? `Evaluate GitHub PR #${data.pr_number} on ${data.repo}`
           : `Evaluate edit on ${data.repo} (${data.ast_summary.total_defined_symbols} symbols indexed)`
       );
-      setCustomSteps([]);
       const topSym = data.top_high_fan_in_symbols[0];
       setIngestStatus(
-        `Indexed ${data.total_files_indexed} .py files · ${data.ast_summary.cross_file_edges} AST edges` +
+        `Indexed ${data.total_files_indexed} .py files · ${data.ast_summary.cross_file_edges} import-qualified AST edges` +
           (topSym ? ` · top symbol ${topSym.symbol} (${topSym.fan_in} callers)` : "")
       );
       setDirty(true);
@@ -198,58 +292,59 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
     setProjectName(`SWE-agent Snapshot: ${found.instance_id} (${found.repo})`);
     setIssue(`Held-out issue ${found.instance_id} on ${found.repo}: ${nodeWithDiff?.action_summary ?? ""}`);
     if (nodeWithDiff?.diff_excerpt) {
-      setDiff(nodeWithDiff.diff_excerpt);
+      setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: nodeWithDiff.diff_excerpt }]);
+      setActivePatchIdx(0);
     }
-    setCustomSteps([]);
     setIngestStatus(`Loaded real held-out SWE-agent issue ${found.instance_id}. Click Run Foresight.`);
     setDirty(true);
     setShowSweSamples(false);
   };
 
-  const handleAppendFollowUp = async () => {
-    if (!selectedNodeId || !followUpSummary.trim()) return;
-    const next = [
-      ...customSteps,
-      {
-        parent_node_id: selectedNodeId,
-        action_summary: followUpSummary.trim(),
-        proposed_diff: followUpDiff.trim() || diff,
-      },
-    ];
-    setCustomSteps(next);
-    setFollowUpSummary("");
-    setFollowUpDiff("");
-    await handleRunForesight(next);
+  const handleCopyDiff = async (node: BranchTreeNode) => {
+    if (!node.unified_diff) return;
+    try {
+      await navigator.clipboard.writeText(node.unified_diff);
+      setCopiedId(node.node_id);
+      window.setTimeout(() => setCopiedId((curr) => (curr === node.node_id ? null : curr)), 1600);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts
+    }
   };
 
-  // Layout for Live Multi-Branch Future Tree SVG
+  // Layout for Live Real Multi-Branch Tree SVG
   const treeLayout = useMemo(() => {
     if (!result) return null;
-    const laneMap: Record<string, number> = {
-      root: 1,
-      branch_1: 0,
-      branch_2: 1,
-      branch_3: 2,
-    };
+    const branchNodes = result.tree_nodes.filter((n) => n.branch_id !== "root");
+    const uniqueBranchIds = Array.from(new Set(branchNodes.map((n) => n.branch_id)));
+    const laneMap: Record<string, number> = {};
+    uniqueBranchIds.forEach((bid, i) => {
+      laneMap[bid] = i;
+    });
+    const rootLane = Math.max(0, (uniqueBranchIds.length - 1) / 2);
+
     const pos = new Map<string, { x: number; y: number; node: BranchTreeNode }>();
-    const padX = 76;
-    const colGap = 158;
-    const rowGap = 92;
+    const padX = 92;
+    const colGap = 220;
+    const rowGap = 86;
     const padY = 58;
 
     result.tree_nodes.forEach((n) => {
-      const lane = laneMap[n.branch_id] ?? 1;
+      const lane = n.branch_id === "root" ? rootLane : (laneMap[n.branch_id] ?? 0);
       pos.set(n.node_id, {
         x: padX + n.step_idx * colGap,
         y: padY + lane * rowGap,
         node: n,
       });
     });
-    const maxStep = Math.max(2, ...result.tree_nodes.map((n) => n.step_idx));
+
+    const maxStep = Math.max(1, ...result.tree_nodes.map((n) => n.step_idx));
+    const lanes = Math.max(1, uniqueBranchIds.length);
     return {
       pos,
-      width: Math.max(560, padX * 2 + maxStep * colGap + 40),
-      height: 295,
+      uniqueBranchIds,
+      branchNodes,
+      width: Math.max(540, padX * 2 + maxStep * colGap + 150),
+      height: Math.max(170, padY * 2 + (lanes - 1) * rowGap + 24),
     };
   }, [result]);
 
@@ -261,15 +356,21 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
   const deltaMessage = useMemo(() => {
     if (!result) return null;
     const s = result.summary;
+    const modeLabel =
+      result.mode === "byok_live_llm"
+        ? `BYOK ${result.provider ?? ""}${result.model ? ` (${result.model})` : ""}`
+        : result.mode === "real_candidate_comparison"
+          ? "Multi-Patch Comparison"
+          : "Real Hunk Ablation";
     const parts = [
       `Run #${runCount}`,
+      modeLabel,
       `${result.elapsed_ms} ms`,
-      `Branch 1: ${s.branch1_decision}`,
-      `${s.backtracks} backtrack(s)`,
-      `${s.estimated_tokens_saved.toLocaleString()} est. tokens saved`,
+      `${s.branch_count ?? 1} real branch(es)`,
+      `Best: ${s.recommended_branch}`,
     ];
     if (prevSummary && prevSummary.branch1_decision !== s.branch1_decision) {
-      parts.splice(2, 1, `Branch 1 flipped ${prevSummary.branch1_decision} → ${s.branch1_decision}`);
+      parts.push(`B1 flipped ${prevSummary.branch1_decision} → ${s.branch1_decision}`);
     }
     return parts.join("  ·  ");
   }, [result, prevSummary, runCount]);
@@ -277,7 +378,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
   return (
     <div>
       {/* Real User-Project Ingestion Bar */}
-      <section className="panel" style={{ marginBottom: 20, padding: 16 }}>
+      <section className="panel" style={{ marginBottom: 16, padding: 16 }}>
         <div
           style={{
             display: "flex",
@@ -362,6 +463,46 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
         )}
       </section>
 
+      {/* 2-Mode Switcher: Mode A (Free Diff Comparison / Ablation) vs. Mode B (BYOK Live LLM) */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          marginBottom: 14,
+        }}
+      >
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            className={mode === "compare" ? "btn-primary" : "btn-secondary"}
+            style={{ padding: "7px 14px", fontSize: "0.8rem" }}
+            onClick={() => {
+              setMode("compare");
+              setError(null);
+            }}
+          >
+            Compare Diffs (Free)
+          </button>
+          <button
+            type="button"
+            className={mode === "byok" ? "btn-primary" : "btn-secondary"}
+            style={{ padding: "7px 14px", fontSize: "0.8rem" }}
+            onClick={() => {
+              setMode("byok");
+              setError(null);
+            }}
+          >
+            Live LLM Branching (BYOK)
+          </button>
+        </div>
+        <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
+          100% real AST + PurePythonPRMEnsemble (Pre-Commit M_pre) · Zero synthetic branches
+        </span>
+      </div>
+
       {/* Run Delta Bar */}
       {deltaMessage && (
         <div className="delta-bar" data-testid="run-delta-bar">
@@ -371,7 +512,8 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
           </span>
           {dirty && (
             <span className="dirty-pill">
-              <span className="fremen-dot" /> Unsaved changes — click Run Foresight
+              <span className="fremen-dot" /> Unsaved changes — click{" "}
+              {mode === "byok" ? "Generate & Prune" : "Run Foresight"}
             </span>
           )}
         </div>
@@ -379,7 +521,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
 
       {/* 2-Column Workspace */}
       <div className="workspace-grid">
-        {/* Left Column: Project Files, Diff, & Explicit Gate Sliders */}
+        {/* Left Column: Project Files, Mode A Patch Tabs OR Mode B BYOK Controls, & Gating Sliders */}
         <section className="panel">
           <div className="field-group">
             <label htmlFor="issue-input" className="field-label">
@@ -425,23 +567,124 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
             />
           </div>
 
-          <div className="field-group">
-            <label htmlFor="diff-editor" className="field-label">
-              Proposed Unified Diff
-            </label>
-            <textarea
-              id="diff-editor"
-              className="code-editor"
-              rows={7}
-              value={diff}
-              onChange={(e) => {
-                setDiff(e.target.value);
-                markDirty();
-              }}
-            />
-          </div>
+          {mode === "compare" ? (
+            <div className="field-group">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 6,
+                }}
+              >
+                <label htmlFor="diff-editor" className="field-label" style={{ margin: 0 }}>
+                  Candidate Unified Diffs ({patches.length}/3)
+                </label>
+                {patches.length < 3 && (
+                  <button
+                    type="button"
+                    className="file-tab"
+                    onClick={handleAddPatchTab}
+                  >
+                    + Add Patch {patches.length === 1 ? "B" : "C"}
+                  </button>
+                )}
+              </div>
 
-          <div className="slider-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+              <div className="file-tabs" style={{ marginBottom: 6 }}>
+                {patches.map((p, idx) => (
+                  <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <button
+                      type="button"
+                      className={`file-tab ${activePatchIdx === idx ? "active" : ""}`}
+                      onClick={() => setActivePatchIdx(idx)}
+                    >
+                      {p.label}
+                    </button>
+                    {patches.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${p.label}`}
+                        className="file-tab"
+                        style={{ padding: "2px 6px" }}
+                        onClick={() => handleRemovePatchTab(idx)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <textarea
+                id="diff-editor"
+                className="code-editor"
+                rows={7}
+                value={activePatch?.proposed_diff ?? ""}
+                onChange={(e) => updateActivePatchDiff(e.target.value)}
+              />
+              <div className="mono" style={{ fontSize: "0.7rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+                {patches.length === 1
+                  ? "Single multi-file/multi-hunk diff → runs deterministic real hunk/file ablation."
+                  : `Comparing ${patches.length} real candidate patches side-by-side.`}
+              </div>
+            </div>
+          ) : (
+            <div className="field-group">
+              <span className="field-label">BYOK LLM Provider (3 Live Competing Diffs)</span>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <select
+                  aria-label="LLM provider"
+                  className="text-input"
+                  value={provider}
+                  onChange={(e) => {
+                    setProvider(e.target.value as BYOKProvider);
+                    markDirty();
+                  }}
+                >
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="groq">Groq</option>
+                  <option value="openrouter">OpenRouter</option>
+                </select>
+                <input
+                  aria-label="Optional model name"
+                  type="text"
+                  className="text-input"
+                  placeholder={`Model (default: ${PROVIDER_PLACEHOLDERS[provider]})`}
+                  value={modelName}
+                  onChange={(e) => {
+                    setModelName(e.target.value);
+                    markDirty();
+                  }}
+                />
+              </div>
+              <input
+                aria-label="Provider API key"
+                type="password"
+                autoComplete="off"
+                className="text-input"
+                placeholder={`Paste your ${provider} API key`}
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  markDirty();
+                }}
+              />
+              <div className="mono" style={{ fontSize: "0.7rem", color: "var(--pencil-mid)", marginTop: 6 }}>
+                Key stays in memory for this request only; never stored.
+              </div>
+            </div>
+          )}
+
+          <div className="slider-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
             <div className="slider-box">
               <div className="slider-head">
                 <label htmlFor="delta-veto-slider">δ_veto</label>
@@ -486,7 +729,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
 
             <div className="slider-box">
               <div className="slider-head">
-                <label htmlFor="budget-slider">Token Budget</label>
+                <label htmlFor="budget-slider">Budget</label>
                 <span className="mono" style={{ color: "var(--ink-white)" }}>
                   {(tokenBudget / 1000).toFixed(0)}k
                 </span>
@@ -504,42 +747,36 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                 }}
               />
             </div>
-
-            <div className="slider-box">
-              <div className="slider-head">
-                <label htmlFor="nmax-slider">Backtrack Cap (N_max)</label>
-                <span className="mono" style={{ color: "var(--ink-white)" }}>
-                  {nMax}
-                </span>
-              </div>
-              <input
-                id="nmax-slider"
-                type="range"
-                min={1}
-                max={4}
-                step={1}
-                value={nMax}
-                onChange={(e) => {
-                  setNMax(Number(e.target.value));
-                  markDirty();
-                }}
-              />
-            </div>
           </div>
 
-          <button
-            type="button"
-            className="btn-primary"
-            style={{ width: "100%" }}
-            disabled={loading}
-            onClick={() => void handleRunForesight()}
-          >
-            {dirty && !loading && <span className="fremen-dot" />}
-            <span>{loading ? "Running Foresight Tree…" : "Run Foresight"}</span>
-          </button>
+          {mode === "compare" ? (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: "100%" }}
+              disabled={loading}
+              onClick={() => void handleRunForesight()}
+            >
+              {dirty && !loading && <span className="fremen-dot" />}
+              <span>{loading ? "Running Foresight Tree…" : "Run Foresight"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: "100%" }}
+              disabled={loading}
+              onClick={() => void handleGenerateLiveBranches()}
+            >
+              {!loading && <span className="fremen-dot" />}
+              <span>
+                {loading ? "Generating & Pruning 3 Live Branches…" : "Generate & Prune 3 Live Branches"}
+              </span>
+            </button>
+          )}
         </section>
 
-        {/* Right Column: Live Multi-Branch Future Tree + Node Inspector + AST Call-Graph */}
+        {/* Right Column: Live Real Multi-Branch Tree + Selected Branch Diff & AST Inspector */}
         <section className="panel">
           {error && (
             <div className="verdict-banner veto" style={{ marginBottom: 14 }}>
@@ -553,28 +790,31 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                 Ready to evaluate {Object.keys(files).length} Python files
               </p>
               <p style={{ margin: "0 0 18px", color: "var(--pencil-light)", fontSize: "0.86rem" }}>
-                Click <strong>Run Foresight</strong> to build the live 3-branch lookahead tree
-                (Direct Edit vs. Test-First Steered vs. Unsteered Drift Trap) using the real
-                5-model PRM and Python AST call-graph.
+                {mode === "compare"
+                  ? "Click Run Foresight to evaluate real candidate diffs (or deterministic hunk/file ablations) with the import-qualified AST call-graph and 5-model Pre-Commit PRM."
+                  : "Enter your LLM API key and click Generate & Prune 3 Live Branches to generate 3 competing patches and prune them live with Foresight."}
               </p>
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => void handleRunForesight()}
+                onClick={() =>
+                  void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
+                }
               >
                 <span className="fremen-dot" />
-                <span>Run Foresight</span>
+                <span>
+                  {mode === "compare" ? "Run Foresight" : "Generate & Prune 3 Live Branches"}
+                </span>
               </button>
             </div>
           ) : (
             <>
-              {/* Live 2D Multi-Branch Future Tree SVG */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                 <span className="field-label" style={{ margin: 0 }}>
-                  Live 3-Branch Foresight Lookahead Tree
+                  Live Real-Diff Foresight Tree ({result.eval_stage ?? "Pre-Commit M_pre"})
                 </span>
                 <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
-                  {result.model_source} · Recommended: {result.summary.recommended_branch}
+                  Recommended: {result.summary.recommended_branch}
                 </span>
               </div>
 
@@ -592,17 +832,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       borderRadius: 2,
                     }}
                   >
-                    {/* Branch lane labels */}
-                    <text x={14} y={24} fill="#b5bac1" fontSize="9.5" fontFamily="var(--font-mono)">
-                      B1 · Your Edit ({result.summary.branch1_decision})
-                    </text>
-                    <text x={14} y={118} fill="#ffffff" fontSize="9.5" fontFamily="var(--font-mono)">
-                      B2 · Test-First ({result.summary.branch2_decision})
-                    </text>
-                    <text x={14} y={212} fill="#ef4444" fontSize="9.5" fontFamily="var(--font-mono)">
-                      B3 · Drift Trap ({result.summary.branch3_decision})
-                    </text>
-
                     {/* Tree Edges */}
                     {result.tree_edges.map((e, idx) => {
                       const src = treeLayout.pos.get(e.source);
@@ -612,7 +841,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       const isCut = e.kind === "cutoff_trap";
                       const midX = (src.x + dst.x) / 2;
                       const d = isBt
-                        ? `M ${src.x} ${src.y + 12} Q ${midX} ${src.y + 48}, ${dst.x} ${dst.y + 12}`
+                        ? `M ${src.x} ${src.y + 12} Q ${midX} ${src.y + 42}, ${dst.x} ${dst.y + 12}`
                         : `M ${src.x} ${src.y} C ${midX} ${src.y}, ${midX} ${dst.y}, ${dst.x} ${dst.y}`;
                       return (
                         <path
@@ -630,6 +859,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                     {Array.from(treeLayout.pos.values()).map(({ x, y, node }) => {
                       const isSel = node.node_id === selectedNodeId;
                       const isCut = node.branch_type === "cutoff_trap";
+                      const isRec = node.node_id === result.summary.recommended_node_id;
                       const stroke = isSel
                         ? "#1d6fff"
                         : isCut
@@ -656,9 +886,21 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                           <text y={3.5} textAnchor="middle" fill="#ffffff" fontSize="9.5" fontFamily="var(--font-mono)">
                             {Math.round(node.p_pass * 100)}
                           </text>
-                          <text y={28} textAnchor="middle" fill="#b5bac1" fontSize="8.5" fontFamily="var(--font-mono)">
+                          <text y={27} textAnchor="middle" fill="#b5bac1" fontSize="8.5" fontFamily="var(--font-mono)">
                             {node.gate_action}
                           </text>
+                          {node.branch_id !== "root" && (
+                            <text
+                              x={24}
+                              y={4}
+                              fill={isCut ? "#ef4444" : isRec ? "#ffffff" : "#b5bac1"}
+                              fontSize="10"
+                              fontFamily="var(--font-mono)"
+                            >
+                              {node.branch_label.slice(0, 32)}
+                              {isRec ? " ★" : ""}
+                            </text>
+                          )}
                         </g>
                       );
                     })}
@@ -666,7 +908,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                 </div>
               )}
 
-              {/* Selected Node Inspector */}
+              {/* Selected Branch Inspector (Real PRM Scores + Actual Unified Diff + AST Edges) */}
               {selectedNode && (
                 <div className="verdict-banner" style={{ marginBottom: 14 }}>
                   <div className="verdict-head">
@@ -674,9 +916,14 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       <strong className="mono" style={{ color: "var(--ink-white)" }}>
                         {selectedNode.node_id} · {selectedNode.branch_label}
                       </strong>
-                      <div style={{ fontSize: "0.84rem", color: "var(--pencil-bright)", marginTop: 3 }}>
+                      <div style={{ fontSize: "0.82rem", color: "var(--pencil-bright)", marginTop: 3 }}>
                         {selectedNode.action_summary}
                       </div>
+                      {selectedNode.rationale && (
+                        <div style={{ fontSize: "0.76rem", color: "var(--pencil-mid)", marginTop: 2 }}>
+                          {selectedNode.rationale}
+                        </div>
+                      )}
                     </div>
                     <span className={`tag ${selectedNode.branch_type === "cutoff_trap" ? "veto" : "commit"}`}>
                       {selectedNode.gate_action}
@@ -696,59 +943,68 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       <div className="metric-cell-val">{(selectedNode.p_reg * 100).toFixed(1)}%</div>
                     </div>
                     <div className="metric-cell">
-                      <div className="metric-cell-label">AST Callers / Hygiene</div>
+                      <div className="metric-cell-label">AST Callers / Diff Lines</div>
                       <div className="metric-cell-val">
-                        {selectedNode.call_graph_fan_in} · {(selectedNode.q_hygiene * 100).toFixed(0)}%
+                        {selectedNode.call_graph_fan_in} · {selectedNode.source_diff_lines}src /{" "}
+                        {selectedNode.test_diff_lines}tst
                       </div>
                     </div>
                     <div className="metric-cell">
-                      <div className="metric-cell-label">σ / V_retry</div>
+                      <div className="metric-cell-label">V_pre / σ (5-model)</div>
                       <div className="metric-cell-val">
-                        ±{selectedNode.sigma.toFixed(3)} /{" "}
-                        {selectedNode.v_retry !== null ? selectedNode.v_retry.toFixed(3) : "—"}
+                        {selectedNode.value_pre.toFixed(3)} · ±{selectedNode.sigma.toFixed(3)}
                       </div>
                     </div>
                   </div>
 
-                  {selectedNode.backtrack_summary && (
-                    <pre className="backtrack-box">{selectedNode.backtrack_summary}</pre>
+                  {selectedNode.unified_diff && (
+                    <div style={{ marginTop: 10 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginBottom: 4,
+                        }}
+                      >
+                        <span className="field-label" style={{ margin: 0 }}>
+                          Branch Unified Diff ({selectedNode.ast_parse_ok ? "AST VALID" : "SYNTAX ERROR"})
+                        </span>
+                        <button
+                          type="button"
+                          className="file-tab"
+                          onClick={() => void handleCopyDiff(selectedNode)}
+                        >
+                          {copiedId === selectedNode.node_id ? "Copied" : "Copy Diff"}
+                        </button>
+                      </div>
+                      <pre
+                        className="backtrack-box"
+                        style={{ maxHeight: 190, overflow: "auto", margin: 0 }}
+                      >
+                        {selectedNode.unified_diff}
+                      </pre>
+                    </div>
                   )}
 
-                  {/* Interactive Follow-Up Edit Appending */}
-                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--pencil-faint)" }}>
-                    <div className="field-label" style={{ marginBottom: 6 }}>
-                      Grow Tree: Append Follow-Up Edit from {selectedNode.node_id}
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <input
-                        type="text"
-                        className="text-input"
-                        placeholder="Describe next step (e.g. Add null guard in cli/main.py)"
-                        value={followUpSummary}
-                        onChange={(e) => setFollowUpSummary(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => void handleAppendFollowUp()}
-                        disabled={!followUpSummary.trim() || loading}
-                      >
-                        Append &amp; Run
-                      </button>
-                    </div>
-                  </div>
+                  {selectedNode.backtrack_summary && (
+                    <pre className="backtrack-box" style={{ marginTop: 10 }}>
+                      {selectedNode.backtrack_summary}
+                    </pre>
+                  )}
                 </div>
               )}
 
-              {/* Compact AST Call-Graph Summary */}
+              {/* Import-Qualified AST Call-Graph Summary for Selected Branch */}
               <div className="metric-cell">
                 <div className="metric-cell-label">
-                  Repo AST Call-Graph ({result.call_graph_fan_in} impacted callers · AST{" "}
-                  {result.ast_parse_ok ? "VALID" : "SYNTAX ERROR"})
+                  Import-Qualified AST Call-Graph (
+                  {selectedNode?.call_graph_fan_in ?? result.call_graph_fan_in} impacted callers · AST{" "}
+                  {(selectedNode?.ast_parse_ok ?? result.ast_parse_ok) ? "VALID" : "SYNTAX ERROR"})
                 </div>
                 <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 6 }}>
-                  {result.caller_edges.length > 0
-                    ? result.caller_edges
+                  {(selectedNode?.caller_edges ?? result.caller_edges).length > 0
+                    ? (selectedNode?.caller_edges ?? result.caller_edges)
                         .slice(0, 6)
                         .map((e) => `${e.source} → ${e.target}:${e.symbol}()`)
                         .join("  ·  ")

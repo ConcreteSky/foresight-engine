@@ -101,3 +101,20 @@ def test_thrash_ratio_detects_repeated_edits() -> None:
     history = [{"a.py"}, {"b.py"}, {"a.py"}]
     assert compute_thrash_ratio(history, ["a.py"]) > 0.5
     assert compute_thrash_ratio(history, ["c.py"]) == 0.0
+
+
+def test_import_qualified_ast_prevents_name_collisions() -> None:
+    """alpha.py:parse() must NOT count as a caller of beta.py:parse() without importing beta."""
+    graph = ASTCallGraph.from_sources(
+        {
+            "alpha.py": "def parse(text):\n    return text.strip()\n\ndef work(x):\n    return parse(x)\n",
+            "beta.py": "def parse(raw):\n    return raw.lower()\n",
+            "gamma.py": "from beta import parse\n\ndef consume(s):\n    return parse(s)\n",
+            "delta.py": "import beta as b\n\ndef consume_alias(s):\n    return b.parse(s)\n",
+        }
+    )
+    blast = graph.update_files({"beta.py": "def parse(raw):\n    return raw.upper()\n"})
+    assert blast.ast_parse_ok == 1
+    assert set(blast.impacted_files) == {"gamma.py", "delta.py"}
+    assert "alpha.py" not in blast.impacted_files
+    assert blast.call_graph_fan_in == 2

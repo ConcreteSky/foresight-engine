@@ -218,13 +218,53 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
     assert len(sim_res["events"]) == 1
 
 
-def test_post_branch_foresight_and_github_ssrf_guard() -> None:
-    """Verify multi-branch Foresight tree, threshold sensitivity, and GitHub URL SSRF guard."""
+def test_hunk_aware_unified_diff_applier_multi_hunk_and_repeated_lines() -> None:
+    """Hunk-aware diff applier must honor @@ offsets even with repeated `return None` lines."""
+    from foresight.api import _apply_unified_diff_to_files
+
+    base = (
+        "def first(x):\n"
+        "    if not x:\n"
+        "        return None\n"
+        "    return x\n"
+        "\n"
+        "def second(y):\n"
+        "    if not y:\n"
+        "        return None\n"
+        "    return y * 2\n"
+    )
+    diff = (
+        "diff --git a/mod.py b/mod.py\n"
+        "--- a/mod.py\n"
+        "+++ b/mod.py\n"
+        "@@ -1,4 +1,4 @@\n"
+        " def first(x):\n"
+        "     if not x:\n"
+        "-        return None\n"
+        "+        return ''\n"
+        "     return x\n"
+        "@@ -6,4 +6,4 @@\n"
+        " def second(y):\n"
+        "     if not y:\n"
+        "-        return None\n"
+        "+        return 0\n"
+        "     return y * 2\n"
+    )
+    updated = _apply_unified_diff_to_files({"mod.py": base}, diff)
+    assert "mod.py" in updated
+    out = updated["mod.py"]
+    assert "def first(x):\n    if not x:\n        return ''\n    return x\n" in out
+    assert "def second(y):\n    if not y:\n        return 0\n    return y * 2\n" in out
+
+
+def test_post_branch_foresight_real_mode_a_and_github_ssrf_guard() -> None:
+    """Verify real Mode A candidate comparison, hunk ablation, zero fake branches, and SSRF guard."""
     import pytest
     from fastapi import HTTPException
 
     from foresight.api import (
         BranchForesightRequest,
+        CandidateDiffInput,
         GatingInput,
         LoadGitHubProjectRequest,
     )
@@ -238,7 +278,7 @@ def test_post_branch_foresight_and_github_ssrf_guard() -> None:
         "api.py": "from core import parse_record\ndef handle(b):\n    return parse_record(b)\n",
         "cli.py": "from core import parse_record\ndef main(a):\n    return parse_record(a)\n",
     }
-    diff = (
+    single_hunk_diff = (
         "diff --git a/core.py b/core.py\n"
         "--- a/core.py\n"
         "+++ b/core.py\n"
@@ -248,13 +288,54 @@ def test_post_branch_foresight_and_github_ssrf_guard() -> None:
         "+        return {}\n"
         "     return {'raw': raw.strip()}\n"
     )
+    multi_file_diff = (
+        single_hunk_diff
+        + "diff --git a/tests/test_core.py b/tests/test_core.py\n"
+        "--- /dev/null\n"
+        "+++ b/tests/test_core.py\n"
+        "@@ -0,0 +1,4 @@\n"
+        "+from core import parse_record\n"
+        "+def test_empty():\n"
+        "+    assert parse_record('') == {}\n"
+    )
 
-    # Loose sigma_fork -> COMMIT on Branch 1; tight sigma_fork -> FORK on Branch 1
+    # 1. Single-hunk diff -> NO fake synthetic branches fabricated (only s0 + 1 real branch)
+    res_single = branch_ep(
+        BranchForesightRequest(
+            issue_description="Handle empty input in parse_record",
+            repo_files=repo_files,
+            proposed_diff=single_hunk_diff,
+            gating=GatingInput(delta_veto=0.25, sigma_fork=0.45, token_budget=40000),
+        )
+    )
+    assert res_single["model_source"] == "pure_python_loro_ensemble"
+    assert res_single["eval_stage"] == "Pre-Commit M_pre"
+    assert res_single["call_graph_fan_in"] == 2
+    assert len(res_single["branches"]) == 1
+    assert res_single["branches"][0]["unified_diff"].strip() == single_hunk_diff.strip()
+
+    # 2. Multi-file diff (source + test) -> deterministic real hunk/file ablation builds real branches
+    res_ablation = branch_ep(
+        BranchForesightRequest(
+            issue_description="Handle empty input in parse_record",
+            repo_files=repo_files,
+            proposed_diff=multi_file_diff,
+            gating=GatingInput(delta_veto=0.25, sigma_fork=0.45, token_budget=40000),
+        )
+    )
+    assert len(res_ablation["branches"]) >= 2
+    assert all(b["eval_stage"] == "Pre-Commit M_pre" for b in res_ablation["branches"])
+    assert all(b["unified_diff"].strip() for b in res_ablation["branches"])
+
+    # 3. Explicit multi-candidate comparison + threshold sensitivity
     res_loose = branch_ep(
         BranchForesightRequest(
             issue_description="Handle empty input in parse_record",
             repo_files=repo_files,
-            proposed_diff=diff,
+            candidates=[
+                CandidateDiffInput(id="branch_1", label="Patch A", proposed_diff=single_hunk_diff),
+                CandidateDiffInput(id="branch_2", label="Patch B", proposed_diff=multi_file_diff),
+            ],
             gating=GatingInput(delta_veto=0.25, sigma_fork=0.45, token_budget=40000),
         )
     )
@@ -262,16 +343,138 @@ def test_post_branch_foresight_and_github_ssrf_guard() -> None:
         BranchForesightRequest(
             issue_description="Handle empty input in parse_record",
             repo_files=repo_files,
-            proposed_diff=diff,
+            candidates=[
+                CandidateDiffInput(id="branch_1", label="Patch A", proposed_diff=single_hunk_diff),
+                CandidateDiffInput(id="branch_2", label="Patch B", proposed_diff=multi_file_diff),
+            ],
             gating=GatingInput(delta_veto=0.01, sigma_fork=0.001, token_budget=40000),
         )
     )
-    assert res_loose["model_source"] == "pure_python_loro_ensemble"
-    assert res_loose["call_graph_fan_in"] == 2
-    assert len(res_loose["tree_nodes"]) >= 5
+    assert len(res_loose["branches"]) == 2
     assert res_loose["summary"]["branch1_decision"] != res_tight["summary"]["branch1_decision"]
 
-    # SSRF guard blocks non-GitHub URLs with HTTP 422
+    # 4. SSRF guard blocks non-GitHub URLs with HTTP 422
     with pytest.raises(HTTPException) as exc:
         gh_ep(LoadGitHubProjectRequest(url="http://169.254.169.254/latest/meta-data/"))
     assert exc.value.status_code == 422
+
+
+def test_byok_generate_branches_and_key_redaction(monkeypatch) -> None:
+    """Verify Mode B BYOK parses 3 real LLM diffs, scores with PRM, and never leaks api_key."""
+    import io
+    import urllib.error
+    import urllib.request
+
+    import pytest
+    from fastapi import HTTPException
+
+    from foresight.api import GenerateBranchesRequest
+
+    app = create_app()
+    gen_ep = _get_route_endpoint(app, "/api/generate-branches")
+
+    secret_key = "sk-test-SUPERSECRETKEY-99999"
+    repo_files = {
+        "core.py": "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
+        "api.py": "from core import parse_record\ndef handle(b):\n    return parse_record(b)\n",
+    }
+
+    fake_llm_json = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "branches": [
+                                {
+                                    "label": "1. Minimal Surgical Fix",
+                                    "rationale": "Guard empty string.",
+                                    "unified_diff": (
+                                        "diff --git a/core.py b/core.py\n"
+                                        "--- a/core.py\n"
+                                        "+++ b/core.py\n"
+                                        "@@ -1,2 +1,4 @@\n"
+                                        " def parse_record(raw: str) -> dict:\n"
+                                        "+    if not raw:\n"
+                                        "+        return {}\n"
+                                        "     return {'raw': raw.strip()}\n"
+                                    ),
+                                },
+                                {
+                                    "label": "2. Defensive Validation",
+                                    "rationale": "Check type and strip.",
+                                    "unified_diff": (
+                                        "diff --git a/core.py b/core.py\n"
+                                        "--- a/core.py\n"
+                                        "+++ b/core.py\n"
+                                        "@@ -1,2 +1,4 @@\n"
+                                        " def parse_record(raw: str) -> dict:\n"
+                                        "+    if not isinstance(raw, str) or not raw.strip():\n"
+                                        "+        return {}\n"
+                                        "     return {'raw': raw.strip()}\n"
+                                    ),
+                                },
+                                {
+                                    "label": "3. Broken Syntax Draft",
+                                    "rationale": "Intentional syntax error.",
+                                    "unified_diff": (
+                                        "diff --git a/core.py b/core.py\n"
+                                        "--- a/core.py\n"
+                                        "+++ b/core.py\n"
+                                        "@@ -1,2 +1,2 @@\n"
+                                        "-def parse_record(raw: str) -> dict:\n"
+                                        "+def parse_record(raw: str -> dict:\n"
+                                        "     return {'raw': raw.strip()}\n"
+                                    ),
+                                },
+                            ]
+                        }
+                    )
+                }
+            }
+        ]
+    }
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _n=-1):
+            return json.dumps(fake_llm_json).encode("utf-8")
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=12.0: _FakeResp())
+    res = gen_ep(
+        GenerateBranchesRequest(
+            provider="openai",
+            api_key=secret_key,
+            issue_description="Handle empty input",
+            repo_files=repo_files,
+        )
+    )
+    assert res["mode"] == "byok_live_llm"
+    assert len(res["branches"]) == 3
+    assert res["branches"][0]["ast_parse_ok"] == 1
+    assert res["branches"][2]["ast_parse_ok"] == 0
+    assert secret_key not in json.dumps(res)
+
+    # Error path: HTTP 401 must return 422 and NEVER leak api_key
+    def _raise_401(req, timeout=12.0):
+        raise urllib.error.HTTPError(
+            req.full_url, 401, f"Unauthorized for {secret_key}", {}, io.BytesIO(b"bad key")
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", _raise_401)
+    with pytest.raises(HTTPException) as exc:
+        gen_ep(
+            GenerateBranchesRequest(
+                provider="openai",
+                api_key=secret_key,
+                issue_description="Handle empty input",
+                repo_files=repo_files,
+            )
+        )
+    assert exc.value.status_code == 422
+    assert secret_key not in str(exc.value.detail)

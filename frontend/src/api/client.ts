@@ -217,9 +217,11 @@ export interface BranchTreeNode {
   node_id: string;
   branch_id: string;
   branch_label: string;
+  eval_stage?: string;
   step_idx: number;
   parent_id: string | null;
   action_summary: string;
+  rationale?: string;
   gate_action: string;
   branch_type: string;
   p_pass: number;
@@ -227,22 +229,39 @@ export interface BranchTreeNode {
   q_hygiene: number;
   value_pre: number;
   value_post: number;
+  advantage?: number;
   sigma: number;
+  member_values?: number[];
   v_retry: number | null;
   backtracked_to: string | null;
   call_graph_fan_in: number;
+  cyclomatic_delta?: number;
   source_diff_lines: number;
   test_diff_lines: number;
+  unrelated_file_scatter?: number;
+  issue_symbol_cosine?: number;
   ast_parse_ok: number;
+  touched_symbols?: string[];
   impacted_files: string[];
+  modified_files?: string[];
+  caller_edges?: Array<{ source: string; target: string; symbol: string }>;
+  unified_diff?: string;
   reason: string;
   backtrack_summary: string | null;
+}
+
+export interface CandidateDiffPayload {
+  id: string;
+  label: string;
+  proposed_diff: string;
+  updated_files?: Record<string, string | null>;
 }
 
 export interface BranchForesightRequestPayload {
   issue_description: string;
   repo_files: Record<string, string>;
   proposed_diff: string;
+  candidates?: CandidateDiffPayload[];
   gating: {
     delta_veto: number;
     sigma_fork: number;
@@ -260,8 +279,27 @@ export interface BranchForesightRequestPayload {
   }>;
 }
 
+export type BYOKProvider = "openai" | "gemini" | "groq" | "openrouter";
+
+export interface GenerateBranchesRequestPayload {
+  provider: BYOKProvider;
+  api_key: string;
+  model?: string;
+  issue_description: string;
+  repo_files: Record<string, string>;
+  gating: {
+    delta_veto: number;
+    sigma_fork: number;
+    token_budget: number;
+  };
+}
+
 export interface BranchForesightResponsePayload {
+  mode?: string;
+  provider?: string | null;
+  model?: string | null;
   model_source: string;
+  eval_stage?: string;
   elapsed_ms: number;
   ast_parse_ok: number;
   call_graph_fan_in: number;
@@ -269,21 +307,40 @@ export interface BranchForesightResponsePayload {
   impacted_files: string[];
   modified_files: string[];
   caller_edges: Array<{ source: string; target: string; symbol: string }>;
+  branches?: BranchTreeNode[];
   tree_nodes: BranchTreeNode[];
   tree_edges: Array<{ source: string; target: string; kind: string }>;
   summary: {
     recommended_branch: string;
+    recommended_node_id?: string;
+    branch_count?: number;
     branch1_decision: string;
     branch2_decision: string;
     branch3_decision: string;
+    branch_decisions?: Record<string, string>;
+    commits?: number;
     vetoes: number;
     forks: number;
     backtracks: number;
-    estimated_tokens_saved: number;
     ast_callers_impacted: number;
     files_indexed: number;
   };
   backtrack_summaries: string[];
+}
+
+export async function generateLiveBranches(
+  payload: GenerateBranchesRequestPayload
+): Promise<BranchForesightResponsePayload> {
+  const res = await fetch("/api/generate-branches", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `Live LLM branching failed (${res.status})`);
+  }
+  return res.json();
 }
 
 export async function loadGitHubProject(url: string): Promise<LoadGitHubProjectResponse> {

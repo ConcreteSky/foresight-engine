@@ -19,13 +19,89 @@ from typing import Mapping
 
 @dataclass(frozen=True)
 class FileASTSummary:
-    """Per-file AST metadata extracted in a single pass."""
+    """Per-file AST metadata extracted in a single pass with import bindings."""
 
     rel_path: str
     parse_ok: bool
     defined_symbols: tuple[str, ...]
     called_symbols: tuple[str, ...]
     cyclomatic_complexity: int
+    imported_modules: tuple[str, ...] = ()
+    imported_symbols: tuple[tuple[str, str], ...] = ()
+    module_aliases: tuple[tuple[str, str], ...] = ()
+
+
+_GENERIC_METHOD_NAMES: frozenset[str] = frozenset(
+    {
+        "get",
+        "set",
+        "run",
+        "parse",
+        "validate",
+        "close",
+        "open",
+        "read",
+        "write",
+        "update",
+        "delete",
+        "create",
+        "save",
+        "load",
+        "main",
+        "format",
+        "render",
+        "process",
+        "handle",
+        "execute",
+        "call",
+        "apply",
+        "check",
+        "reset",
+        "clear",
+        "copy",
+        "items",
+        "keys",
+        "values",
+        "append",
+        "pop",
+        "strip",
+        "split",
+        "join",
+    }
+)
+
+
+def _path_to_module_candidates(rel_path: str) -> set[str]:
+    """Return dotted module names that could legally import ``rel_path``."""
+    norm = _normalize_rel_path(rel_path)
+    if norm.endswith(".py"):
+        norm = norm[:-3]
+    parts = [p for p in norm.split("/") if p]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts:
+        return set()
+    cands: set[str] = set()
+    # Full dotted path plus suffixes (e.g. src/pkg/core.py -> src.pkg.core, pkg.core, core)
+    for i in range(len(parts)):
+        cands.add(".".join(parts[i:]))
+    return cands
+
+
+def _resolve_relative_module(rel_path: str, module: str | None, level: int) -> str:
+    """Resolve relative ``from .mod import x`` against ``rel_path``'s package."""
+    if level <= 0:
+        return module or ""
+    norm = _normalize_rel_path(rel_path)
+    parts = [p for p in norm.split("/") if p]
+    # Drop filename to get package components
+    pkg_parts = parts[:-1]
+    up = max(0, level - 1)
+    if up > 0:
+        pkg_parts = pkg_parts[:-up] if up <= len(pkg_parts) else []
+    if module:
+        pkg_parts.extend(module.split("."))
+    return ".".join(p for p in pkg_parts if p)
 
 
 @dataclass(frozen=True)
@@ -68,7 +144,7 @@ def compute_cyclomatic_complexity(tree: ast.AST) -> int:
 
 
 def parse_python_file_summary(rel_path: str, source: str) -> FileASTSummary:
-    """Parse a single Python source string into defined/called symbols and complexity."""
+    """Parse a single Python source string into defined/called symbols, imports, and complexity."""
     try:
         tree = ast.parse(source, filename=rel_path)
     except (SyntaxError, ValueError, TypeError):
@@ -78,24 +154,49 @@ def parse_python_file_summary(rel_path: str, source: str) -> FileASTSummary:
             defined_symbols=(),
             called_symbols=(),
             cyclomatic_complexity=0,
+            imported_modules=(),
+            imported_symbols=(),
+            module_aliases=(),
         )
 
     defined: set[str] = set()
     called: set[str] = set()
+    imported_modules: set[str] = set()
+    imported_symbols: set[tuple[str, str]] = set()
+    module_aliases: set[tuple[str, str]] = set()
+    symbol_alias_map: dict[str, str] = {}
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             defined.add(node.name)
-        elif isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name):
-                called.add(func.id)
-            elif isinstance(func, ast.Attribute):
-                called.add(func.attr)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                mod = alias.name
+                imported_modules.add(mod)
+                bound = alias.asname or mod.split(".")[0]
+                module_aliases.add((bound, mod))
         elif isinstance(node, ast.ImportFrom):
+            resolved_mod = _resolve_relative_module(rel_path, node.module, node.level)
+            if resolved_mod:
+                imported_modules.add(resolved_mod)
             for alias in node.names:
                 if alias.name != "*":
                     called.add(alias.name)
+                    if resolved_mod:
+                        imported_symbols.add((resolved_mod, alias.name))
+                        if alias.asname:
+                            symbol_alias_map[alias.asname] = alias.name
+                            module_aliases.add((alias.asname, f"{resolved_mod}.{alias.name}"))
+                        else:
+                            module_aliases.add((alias.name, f"{resolved_mod}.{alias.name}"))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name):
+                called.add(symbol_alias_map.get(func.id, func.id))
+            elif isinstance(func, ast.Attribute):
+                called.add(func.attr)
 
     return FileASTSummary(
         rel_path=rel_path,
@@ -103,6 +204,9 @@ def parse_python_file_summary(rel_path: str, source: str) -> FileASTSummary:
         defined_symbols=tuple(sorted(defined)),
         called_symbols=tuple(sorted(called)),
         cyclomatic_complexity=compute_cyclomatic_complexity(tree),
+        imported_modules=tuple(sorted(imported_modules)),
+        imported_symbols=tuple(sorted(imported_symbols)),
+        module_aliases=tuple(sorted(module_aliases)),
     )
 
 
@@ -215,6 +319,9 @@ class ASTCallGraph:
                     "defined_symbols": list(s.defined_symbols),
                     "called_symbols": list(s.called_symbols),
                     "cyclomatic_complexity": s.cyclomatic_complexity,
+                    "imported_modules": list(s.imported_modules),
+                    "imported_symbols": [list(pair) for pair in s.imported_symbols],
+                    "module_aliases": [list(pair) for pair in s.module_aliases],
                 }
                 for rel, s in self.files.items()
             },
@@ -233,13 +340,100 @@ class ASTCallGraph:
                 defined_symbols=tuple(item.get("defined_symbols", ())),
                 called_symbols=tuple(item.get("called_symbols", ())),
                 cyclomatic_complexity=int(item.get("cyclomatic_complexity", 1)),
+                imported_modules=tuple(item.get("imported_modules", ())),
+                imported_symbols=tuple(
+                    (str(p[0]), str(p[1])) for p in item.get("imported_symbols", ()) if len(p) == 2
+                ),
+                module_aliases=tuple(
+                    (str(p[0]), str(p[1])) for p in item.get("module_aliases", ()) if len(p) == 2
+                ),
             )
             if summary.parse_ok:
                 graph._add_file_edges(summary)
         return graph
 
+    def _caller_matches_target(
+        self,
+        caller: FileASTSummary,
+        target_file: str,
+        sym: str,
+        def_files_for_sym: set[str],
+    ) -> bool:
+        """Return True only when ``caller`` imports ``target_file``/``sym`` or calls a unique repo symbol."""
+        target_mods = _path_to_module_candidates(target_file)
+        # 1. Explicit import of target module + symbol reference
+        for imp_mod, imp_sym in caller.imported_symbols:
+            if imp_sym == sym and imp_mod in target_mods:
+                return True
+            # e.g., `from pkg import core` then `core.parse()`
+            if f"{imp_mod}.{imp_sym}" in target_mods and sym in caller.called_symbols:
+                return True
+        for imp_mod in caller.imported_modules:
+            if imp_mod in target_mods and sym in caller.called_symbols:
+                return True
+        for _, full_mod in caller.module_aliases:
+            if full_mod in target_mods and sym in caller.called_symbols:
+                return True
+
+        # 2. If caller imported `sym` explicitly from some OTHER module, never attribute to target_file
+        for imp_mod, imp_sym in caller.imported_symbols:
+            if imp_sym == sym and imp_mod not in target_mods:
+                return False
+
+        # 3. Fallback ONLY for uniquely defined non-generic repo symbols
+        if (
+            len(def_files_for_sym) == 1
+            and target_file in def_files_for_sym
+            and sym not in _GENERIC_METHOD_NAMES
+            and sym not in caller.defined_symbols
+            and sym in caller.called_symbols
+        ):
+            return True
+        return False
+
+    def caller_edges_for(
+        self,
+        modified_paths: set[str],
+        touched_symbols: tuple[str, ...] | set[str],
+        per_file_symbols: Mapping[str, set[str]] | None = None,
+    ) -> list[dict[str, str]]:
+        """Return import/module-qualified cross-file caller edges ``(caller -> target, symbol)``."""
+        def_files: dict[str, set[str]] = defaultdict(set)
+        for rel, summary in self.files.items():
+            for dsym in summary.defined_symbols:
+                def_files[dsym].add(rel)
+
+        edges: list[dict[str, str]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for target_file in sorted(modified_paths):
+            if per_file_symbols is not None and target_file in per_file_symbols:
+                syms = sorted(per_file_symbols[target_file])
+            else:
+                target_sum = self.files.get(target_file)
+                if target_sum is not None:
+                    syms = sorted(set(target_sum.defined_symbols) & set(touched_symbols))
+                    if not syms:
+                        syms = sorted(touched_symbols)
+                else:
+                    syms = sorted(touched_symbols)
+            for sym in syms:
+                defs = set(def_files.get(sym, ())) | {target_file}
+                for caller_file in sorted(self.symbol_callers.get(sym, ())):
+                    if caller_file in modified_paths:
+                        continue
+                    caller_sum = self.files.get(caller_file)
+                    if caller_sum is None:
+                        continue
+                    if not self._caller_matches_target(caller_sum, target_file, sym, defs):
+                        continue
+                    key = (caller_file, target_file, sym)
+                    if key not in seen:
+                        seen.add(key)
+                        edges.append({"source": caller_file, "target": target_file, "symbol": sym})
+        return edges
+
     def update_files(self, modified_sources: Mapping[str, str | None]) -> BlastRadiusResult:
-        """Incrementally update ONLY the modified files and compute blast radius.
+        """Incrementally update ONLY the modified files and compute import-qualified blast radius.
 
         Passing ``None`` as source represents file deletion. If any modified Python
         file fails ``ast.parse()``, records ``ast_parse_ok = 0``, preserves the last
@@ -249,6 +443,7 @@ class ASTCallGraph:
         syntax_errors = 0
         cyclomatic_delta = 0
         touched_symbols: set[str] = set()
+        per_file_touched: dict[str, set[str]] = {}
         modified_paths: set[str] = set()
 
         for raw_path, new_source in modified_sources.items():
@@ -263,6 +458,7 @@ class ASTCallGraph:
             if new_source is None:
                 # File deleted
                 touched_symbols.update(old_symbols)
+                per_file_touched[rel] = set(old_symbols)
                 cyclomatic_delta -= old_complexity
                 self._remove_file_edges(rel)
                 continue
@@ -272,9 +468,12 @@ class ASTCallGraph:
                 ast_parse_ok = 0
                 syntax_errors += 1
                 touched_symbols.update(old_symbols)
+                per_file_touched[rel] = set(old_symbols)
                 continue
 
-            touched_symbols.update(old_symbols | set(new_summary.defined_symbols))
+            file_syms = old_symbols | set(new_summary.defined_symbols)
+            touched_symbols.update(file_syms)
+            per_file_touched[rel] = file_syms
             cyclomatic_delta += new_summary.cyclomatic_complexity - old_complexity
             self._remove_file_edges(rel)
             self._add_file_edges(new_summary)
@@ -283,11 +482,8 @@ class ASTCallGraph:
             fan_in = self.last_valid_fan_in
             impacted: tuple[str, ...] = ()
         else:
-            impacted_set: set[str] = set()
-            for sym in touched_symbols:
-                for caller_file in self.symbol_callers.get(sym, ()):
-                    if caller_file not in modified_paths:
-                        impacted_set.add(caller_file)
+            edges = self.caller_edges_for(modified_paths, touched_symbols, per_file_touched)
+            impacted_set = {e["source"] for e in edges}
             fan_in = len(impacted_set)
             impacted = tuple(sorted(impacted_set))
             if ast_parse_ok == 1:
