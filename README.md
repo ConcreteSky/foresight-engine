@@ -53,28 +53,28 @@ Proposed Edit (unified diff)
 
 ---
 
-## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, `local_cpu`, v1.1)
+## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, `local_cpu`, v2.0 Leak-Free)
 
-Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 distinct Python repos**, **43,943 step records**) under strict repo-disjoint 10-fold LORO cross-validation at an identical **40,000-token budget**:
+Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 distinct Python repos**, **43,943 step records**) under strict repo-disjoint 10-fold LORO cross-validation with **prefix-invariant** budget features (`MAX_STEP_BUDGET = 30`, `MAX_TOKEN_BUDGET = 40,000`), non-circular `y_hygiene`, import-qualified AST call-graph across 20 blobless-mirrored repos (`2,147` non-zero fan-in steps, `7,299` non-zero `ruff` steps, `14,586` parsed edit steps), and real per-step token accounting:
 
-### Gate 0A — Cross-Repo LORO Calibration (**PASSED: `0.7378 >= 0.72`**)
-| Metric | Verified Value |
-| :--- | :---: |
-| Overall Cross-Repo AUROC (250 repos, zero overlap) | **`0.7378`** *(6/10 folds $\ge 0.72$, peak `0.8868`)* |
-| Calibrated Veto Precision / Base Failure Rate | **`100.0%`** / `94.14%` |
-| Veto Recall on Failing Steps / False-Veto Rate on Wins | **`9.59%`** / **`0.00%`** |
-| Worktree Fork Rate | **`14.99%`** (meets $\le 15\%$ cap; $\delta=0.1032, \sigma=0.0253$) |
-| Selective Risk (10% → 100% coverage) / ECE | **`1.75%` → `6.76%`** / **`0.0259` → `0.0095`** |
+### Gate 0A — Cross-Repo LORO Calibration (v1.1 → v2.0 Leak-Free)
+| Metric | v1.1 (had length confound) | **v2.0 (Strictly Leak-Free)** |
+| :--- | :---: | :---: |
+| Overall Cross-Repo AUROC (250 repos, zero overlap) | `0.7378` | **`0.6939`** *(peak fold `0.7759`, `tobymao/sqlglot` `0.9094`)* |
+| Calibrated Veto Precision / Base Failure Rate | `100.0%` / `94.14%` | **`98.69%`** / `94.18%` |
+| Veto Recall on Failing Steps / False-Veto Rate | `9.59%` / `0.00%` | **`19.91%`** / **`4.26%`** |
+| Worktree Fork Rate / Thresholds | `14.99%` ($\delta=0.1032, \sigma=0.0253$) | **`14.99%`** ($\delta=0.0455, \sigma=0.0222$) |
+| Selective Risk (10% → 100%) / ECE (Platt) | `1.75% → 6.76%` / `0.0095` | **`1.80% → 6.98%`** / **`0.0064`** |
 
-### Gate 0B — 4-Way Matched-Token-Budget Comparison (350 Held-Out Issues)
+### Gate 0B — 4-Way Matched-Token-Budget Comparison (350 Held-Out Issues, Real Step Tokens)
 | Policy | Clean-Pass Rate | Raw Pass Rate | Regression Rate | Mean Tokens | Mean Steps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Strong Heuristic Baseline | `12.57%` | `13.43%` | `5.43%` | `33,249` | `22.61` |
-| Matched-Token Best-of-N | `11.43%` | `12.29%` | `4.86%` | `35,448` | `25.32` |
-| Depth-1 PRM ($M_{\text{pre}}$ only) | `12.86%` | `13.14%` | `3.71%` | `38,006` | `26.60` |
-| **Foresight Tree Search (Full)** | **`12.86%`** | `12.86%` | **`3.14%`** | `36,954` | **`19.14`** |
+| Strong Heuristic Baseline | `11.43%` | `12.29%` | `4.29%` | `14,674` | `43.13` |
+| Matched-Token Best-of-N | `11.43%` | `12.00%` | `7.14%` | `30,674` | `88.82` |
+| Depth-1 PRM ($M_{\text{pre}}$ only) | **`14.57%`** | `14.86%` | `4.29%` | `22,444` | `65.16` |
+| **Foresight Tree Search (Full)** | **`14.00%`** | `14.00%` | **`3.71%`** | `22,777` | **`32.87`** |
 
-Full per-fold breakdowns and ablation analysis are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+> Removing the future-length confound lowered raw scalar AUROC from `0.7378` to `0.6939` (honest causal signal) while **improving** downstream PRM Clean-Pass Rate from `12.86%` to **`14.00%`–`14.57%`** (**+2.57 to +3.14 pp** over Strong Heuristic and Best-of-N) and cutting executed steps by **2.7×** (`32.87` vs. `88.82`). Full breakdowns are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
@@ -149,9 +149,9 @@ For full `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` dense code em
 ---
 
 ## Honest Known Limitations
-1. **Independent Tree Heads for Auxiliary Dynamics (CPU Baseline):** In the CPU `HistGradientBoosting` baseline (`0.7378` AUROC), each target head is fit independently, so the Auxiliary Next-Step Dynamics head provides no shared-trunk regularization gain (`0.7378` vs. `0.7378`). Shared-trunk gains plus full 384-dim `BAAI/bge-small-en-v1.5` embeddings across `diff_emb`, `prev_stderr_emb`, and `post_stderr_emb` require running [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on `cloud_gpu`.
-2. **Partial Bare-Mirror Coverage Locally:** In the local CPU run, 5 representative repositories are bare-mirrored under `data/repo_mirrors/` (`208` steps with non-zero repo-wide `call_graph_fan_in`); passing `--clone-missing` mirrors all 250 repositories.
-3. **Offline Multi-Rollout Replay for Exp 0B:** The 350-issue 4-way benchmark evaluates policies over real logged SWE-agent sibling rollouts under matched token budgets rather than live LLM token re-generation inside Docker containers.
+1. **CPU Scalar Baseline vs. Cloud GPU Neural PRM:** In the local CPU `HistGradientBoosting` baseline (`0.6939` leak-free AUROC), each target head is fit independently (`with_aux == no_aux == 0.6939`). Reaching $\ge 0.72$ leak-free AUROC and measuring shared-trunk Auxiliary Next-Step Dynamics gains with full 384-dim `BAAI/bge-small-en-v1.5` embeddings requires running [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on Google Colab Pro (`cloud_gpu`).
+2. **Closed-Loop Docker Evaluation Requires Docker + LLM API Key:** [scripts/run_closed_loop_eval.py](scripts/run_closed_loop_eval.py) implements the full 10–15 issue `SWE-bench_Lite` Docker comparison (`Unsteered` vs. `ForesightAgentWrapper`), ready to run on any host with Docker Desktop or GitHub Codespaces and an LLM API key; the 350-issue Exp 0B table above is offline multi-rollout replay with real per-step token accounting.
+3. **Top-20 Repo Mirroring & `gold_patch` Coverage:** The local v2.0 dataset mirrors the top 20 repositories (`2,147` non-zero `call_graph_fan_in` steps, `7,299` non-zero `ruff` steps). Because `nebius/SWE-agent-trajectories` covers open-source repos disjoint from `SWE-bench_Lite`/`Verified`, `y_hygiene` uses the non-circular post-execution episode quality score (`post_exec_outcome`) documented in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Documentation & License
 - [Technical Report (Workshop Paper + 4 Figures)](docs/TECHNICAL_REPORT.md)

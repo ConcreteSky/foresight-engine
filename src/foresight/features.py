@@ -20,6 +20,61 @@ _TEST_PATH_RE = re.compile(
 _DIFF_FILE_RE = re.compile(r"^(?:diff --git a/(.+?) b/(.+)|(?:\+\+\+) b/(.+))$")
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
+# Fixed inference-known budgets (prevents future trajectory-length leakage in step_frac / tokens_rem_frac)
+MAX_STEP_BUDGET = 30
+MAX_TOKEN_BUDGET = 40000.0
+
+
+def estimate_step_tokens(
+    thought: str,
+    action: str,
+    observation: str,
+    logged_tokens: float | int | None = None,
+) -> float:
+    """Return exact logged step tokens when present, else causal text-length estimate (>= 200)."""
+    if logged_tokens is not None:
+        try:
+            val = float(logged_tokens)
+            if val > 0:
+                return round(val, 1)
+        except (TypeError, ValueError):
+            pass
+    chars = len(thought) + len(action) + len(observation)
+    return float(max(200, chars // 4))
+
+
+def compute_gold_patch_hygiene(
+    model_patch: str,
+    gold_patch: str,
+    *,
+    resolved: bool,
+    had_regression: bool,
+    final_thrash: float,
+) -> tuple[float, str]:
+    """Compute non-circular training-only y_hygiene from human gold_patch proximity or episode outcome.
+
+    Never uses M_pre input features as a closed-form formula.
+    Returns ``(y_hygiene, source_tag)``.
+    """
+    if gold_patch.strip():
+        agent_m = split_source_and_test_diff(model_patch)
+        gold_m = split_source_and_test_diff(gold_patch)
+        a_files = set(agent_m.source_files)
+        g_files = set(gold_m.source_files)
+        union = a_files | g_files
+        jaccard = (len(a_files & g_files) / float(len(union))) if union else 0.0
+        bloat_ratio = agent_m.source_diff_lines / float(max(1, gold_m.source_diff_lines))
+        bloat_score = 1.0 if bloat_ratio <= 1.5 else max(0.0, 1.0 - 0.2 * (bloat_ratio - 1.5))
+        score = round(max(0.0, min(1.0, 0.65 * jaccard + 0.35 * bloat_score)), 4)
+        return score, "gold_patch_jaccard"
+
+    # Transparent held-out post-execution episode quality fallback when no gold_patch exists
+    base = 0.85 if resolved else 0.25
+    reg_pen = 0.25 if had_regression else 0.0
+    thrash_pen = min(0.25, 0.25 * max(0.0, min(1.0, float(final_thrash))))
+    score = round(max(0.05, min(1.0, base - reg_pen - thrash_pen)), 4)
+    return score, "post_exec_outcome"
+
 
 @dataclass(frozen=True)
 class DiffSplitMetrics:
@@ -211,11 +266,13 @@ def build_step_feature_record(
     y_delta_tests_next: float = 0.0,
     y_delta_thrash_next: float = 0.0,
     action_summary: str = "",
+    step_tokens: float = 0.0,
     emb_dim: int = 16,
 ) -> dict[str, object]:
-    """Assemble a complete, schema-compliant step feature dictionary."""
+    """Assemble a complete, schema-compliant step feature dictionary (zero future-length leakage)."""
     diff_metrics = split_source_and_test_diff(unified_diff)
-    step_frac = round(step_idx / float(max(1, total_steps)), 4)
+    # Fixed inference-known MAX_STEP_BUDGET (NEVER divide by future total_steps!)
+    step_frac = round(min(1.0, step_idx / float(MAX_STEP_BUDGET)), 4)
     issue_cos = compute_issue_symbol_cosine(issue_text, unified_diff, blast.touched_symbols)
     tb_repeat = compute_traceback_repeat_sim(prev_stderr, post_stderr)
 
@@ -233,6 +290,7 @@ def build_step_feature_record(
         "rollout_id": rollout_id,
         "step_idx": int(step_idx),
         "total_steps": int(total_steps),
+        "step_tokens": round(float(step_tokens), 1),
         "resolved": bool(resolved),
         "action_summary": action_summary[:240],
         "diff_excerpt": unified_diff[:800],

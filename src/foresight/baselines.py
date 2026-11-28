@@ -68,8 +68,21 @@ def _group_issue_rollouts(
     return grouped
 
 
+def _step_tokens(rec: dict[str, Any]) -> float:
+    """Return real per-step token cost from logged/estimated step_tokens (fallback 1400.0 if absent)."""
+    val = rec.get("step_tokens")
+    if val is not None:
+        try:
+            fval = float(val)
+            if fval > 0:
+                return fval
+        except (TypeError, ValueError):
+            pass
+    return 1400.0
+
+
 def _rollout_tokens(steps: Sequence[tuple[dict[str, Any], Any, Any]]) -> float:
-    return float(max(1, len(steps)) * 1400.0)
+    return float(sum(_step_tokens(r) for r, _, _ in steps)) if steps else 1400.0
 
 
 def _rollout_has_regression(steps: Sequence[tuple[dict[str, Any], Any, Any]]) -> bool:
@@ -145,7 +158,8 @@ def run_strong_heuristic_baseline(
         steps = rollouts[rid]
         aborted = False
         for rec, _, _ in steps:
-            if used + 1400.0 > budget:
+            scost = _step_tokens(rec)
+            if used + scost > budget:
                 aborted = True
                 break
             # Heuristic bloat / lint guard (does NOT penalize test_diff_lines)
@@ -155,14 +169,14 @@ def run_strong_heuristic_baseline(
                 or int(rec.get("source_diff_lines", 0)) > 160
             ):
                 vetoes += 1
-                used += 500.0
+                used += round(0.35 * scost, 1)
                 aborted = True
                 break
-            used += 1400.0
+            used += scost
             total_steps += 1
             if int(rec.get("delta_tests_failed", 0)) > 0:
                 backtracks += 1
-                used += 1200.0
+                used += round(0.85 * scost, 1)
                 aborted = True
                 break
         chosen_rid = rid
@@ -206,16 +220,17 @@ def run_depth1_prm_baseline(
         v_prev = 0.0
         aborted = False
         for idx, (rec, pre, _) in enumerate(steps):
-            if used + 1400.0 > budget:
+            scost = _step_tokens(rec)
+            if used + scost > budget:
                 aborted = True
                 break
             adv = pre.value - v_prev
             if idx > 0 and adv <= -gating_cfg.delta_veto and pre.sigma <= gating_cfg.sigma_fork:
                 vetoes += 1
-                used += 450.0  # re-propose cost without execution
+                used += round(0.32 * scost, 1)  # re-propose cost without execution
                 aborted = True
                 break
-            used += 1400.0
+            used += scost
             total_steps += 1
             v_prev = pre.value
         if v_prev > best_v:
@@ -280,7 +295,8 @@ def run_full_foresight_tree_search(
 
         for s_idx in range(start_idx, len(steps)):
             rec, pre, post = steps[s_idx]
-            if ctrl.budget_rem < 1400.0:
+            scost = _step_tokens(rec)
+            if ctrl.budget_rem < scost:
                 aborted = True
                 break
 
@@ -290,7 +306,7 @@ def run_full_foresight_tree_search(
                 v_pre=pre.value, v_post_prev=v_prev, sigma=effective_sigma
             )
             if s_idx > 0 and gate.action == "VETO":
-                ctrl.budget_rem = max(0.0, ctrl.budget_rem - 450.0)
+                ctrl.budget_rem = max(0.0, ctrl.budget_rem - round(0.32 * scost, 1))
                 aborted = True
                 break
 
@@ -310,7 +326,7 @@ def run_full_foresight_tree_search(
                         aborted = True
                         break
 
-            ctrl.budget_rem = max(0.0, ctrl.budget_rem - 1400.0)
+            ctrl.budget_rem = max(0.0, ctrl.budget_rem - scost)
             total_steps += 1
             node = SearchNode(
                 node_id=f"{rid}_s{s_idx}",

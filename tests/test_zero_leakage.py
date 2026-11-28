@@ -95,3 +95,82 @@ def test_loro_folds_have_strictly_zero_repo_overlap() -> None:
 def test_assert_zero_repo_overlap_raises_on_leak() -> None:
     with pytest.raises(ValueError, match="LORO split violation"):
         assert_zero_repo_overlap(["a/r1", "b/r2"], ["b/r2", "c/r3"])
+
+
+def test_prefix_invariance_no_future_length_leakage(tmp_path) -> None:
+    """Truncating or appending future steps MUST produce bit-for-bit identical PRE_COMMIT_COLS at step t."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from extract_features import extract_features_from_trajectories
+
+    base_steps = [
+        {
+            "step_idx": 0,
+            "thought": "Open parser/records.py to inspect parse_record.",
+            "action": "open parser/records.py",
+            "observation": "def parse_record(raw): return raw.strip()",
+        },
+        {
+            "step_idx": 1,
+            "thought": "Apply guard for empty strings in parser/records.py.",
+            "action": (
+                "diff --git a/parser/records.py b/parser/records.py\n"
+                "--- a/parser/records.py\n"
+                "+++ b/parser/records.py\n"
+                "@@ -1,2 +1,4 @@\n"
+                " def parse_record(raw):\n"
+                "+    if not raw:\n"
+                "+        return ''\n"
+                "     return raw.strip()\n"
+            ),
+            "observation": "edit applied",
+        },
+        {
+            "step_idx": 2,
+            "thought": "Run pytest on tests/test_records.py",
+            "action": "pytest tests/test_records.py",
+            "observation": "1 passed in 0.12s",
+        },
+    ]
+    extra_future_steps = [
+        {
+            "step_idx": 3 + i,
+            "thought": f"Extra future exploration step {i}",
+            "action": f"pytest tests/test_other_{i}.py",
+            "observation": "1 failed",
+        }
+        for i in range(5)
+    ]
+
+    traj_short = {
+        "instance_id": "org__repo-1",
+        "repo": "org/repo",
+        "base_commit": "HEAD",
+        "rollout_id": "r_short",
+        "resolved": True,
+        "problem_statement": "Handle empty input in parse_record",
+        "model_patch": "",
+        "steps": list(base_steps),
+    }
+    traj_long = {
+        **traj_short,
+        "rollout_id": "r_long",
+        "resolved": False,
+        "steps": list(base_steps) + extra_future_steps,
+    }
+
+    recs_short = extract_features_from_trajectories([traj_short], cache_dir=tmp_path / "c1")
+    recs_long = extract_features_from_trajectories([traj_long], cache_dir=tmp_path / "c2")
+
+    assert len(recs_short) == 3
+    assert len(recs_long) == 8
+    for t in range(3):
+        for col in PRE_COMMIT_COLS:
+            assert recs_short[t][col] == recs_long[t][col], (
+                f"Future-length leakage detected at step {t} column '{col}': "
+                f"{recs_short[t][col]!r} != {recs_long[t][col]!r}"
+            )

@@ -155,9 +155,10 @@ class ForesightAgentWrapper:
         self.last_pre_features: dict[str, Any] = {}
         self.last_post_features: dict[str, Any] = {}
 
-        # Snapshot initial repository HEAD as verified checkpoint s0
-        head_sha = self._git_rev_parse("HEAD")
-        self._step_commits[0] = head_sha
+        # Snapshot initial repository state via non-polluting git write-tree (never mutates branch history!)
+        self._step_trees: dict[int, str] = {}
+        init_tree = self._snapshot_tree()
+        self._step_trees[0] = init_tree
         s0 = SearchNode(
             node_id="s0",
             step_idx=0,
@@ -170,25 +171,41 @@ class ForesightAgentWrapper:
             c_rem=2400.0,
             sigma=0.03,
             prog_score=0.0,
-            commit_ref=head_sha,
+            commit_ref=init_tree,
             action_summary="Initial clean checkpoint",
         )
         self.controller.add_node(s0)
         self.context.record_step_message(0, "system", "Initialized Foresight checkpoint s0.")
 
-    def _git_rev_parse(self, ref: str) -> str:
-        proc = subprocess.run(
-            ["git", "rev-parse", ref],
-            cwd=str(self.repo_dir),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return proc.stdout.strip()
+    def _snapshot_tree(self) -> str:
+        """Capture working-tree snapshot into a git tree SHA using a temporary index (zero commits on HEAD)."""
+        import os
 
-    def _restore_git_checkpoint(self, commit_ref: str) -> None:
+        with tempfile.TemporaryDirectory(prefix="foresight_idx_") as tmp_dir:
+            tmp_idx = str(Path(tmp_dir) / "index")
+            env = {**os.environ, "GIT_INDEX_FILE": tmp_idx}
+            subprocess.run(
+                ["git", "add", "-A"],
+                cwd=str(self.repo_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            proc = subprocess.run(
+                ["git", "write-tree"],
+                cwd=str(self.repo_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return proc.stdout.strip()
+
+    def _restore_git_checkpoint(self, tree_sha: str) -> None:
+        """Restore working directory to a previously snapshotted tree SHA without touching git branch history."""
         subprocess.run(
-            ["git", "reset", "--hard", commit_ref],
+            ["git", "read-tree", "--reset", "-u", tree_sha],
             cwd=str(self.repo_dir),
             capture_output=True,
             text=True,
@@ -349,14 +366,7 @@ class ForesightAgentWrapper:
             winner_edit, win_out = self.fork_and_select((edit, alt_edit), run_tests)
             self._apply_updates_to_dir(self.repo_dir, winner_edit.file_updates)
             self.ast_graph = ASTCallGraph.from_directory(self.repo_dir)
-            subprocess.run(["git", "add", "."], cwd=str(self.repo_dir), capture_output=True, check=False)
-            subprocess.run(
-                ["git", "commit", "--allow-empty", "-m", f"foresight fork step {winner_edit.step_idx}"],
-                cwd=str(self.repo_dir),
-                capture_output=True,
-                check=False,
-            )
-            self._step_commits[winner_edit.step_idx] = self._git_rev_parse("HEAD")
+            self._step_trees[winner_edit.step_idx] = self._snapshot_tree()
             return AgentStepResult(
                 decision="FORK_SELECTED",
                 applied=True,
@@ -416,8 +426,8 @@ class ForesightAgentWrapper:
 
         bt = self.controller.maybe_backtrack(node)
         if bt.should_backtrack and bt.target_step_idx is not None:
-            target_commit = self._step_commits.get(bt.target_step_idx, self._step_commits[0])
-            self._restore_git_checkpoint(target_commit)
+            target_tree = self._step_trees.get(bt.target_step_idx, self._step_trees[0])
+            self._restore_git_checkpoint(target_tree)
             summary = self.context.rollback_to_step(
                 target_step=bt.target_step_idx,
                 aborted_step=edit.step_idx,
@@ -438,15 +448,8 @@ class ForesightAgentWrapper:
                 execution=outcome,
             )
 
-        # Commit verified checkpoint in git so future steps can roll back cleanly
-        subprocess.run(["git", "add", "."], cwd=str(self.repo_dir), capture_output=True, check=False)
-        subprocess.run(
-            ["git", "commit", "--allow-empty", "-m", f"foresight step {edit.step_idx}"],
-            cwd=str(self.repo_dir),
-            capture_output=True,
-            check=False,
-        )
-        self._step_commits[edit.step_idx] = self._git_rev_parse("HEAD")
+        # Snapshot verified checkpoint via non-polluting git write-tree (zero commits added to user branch!)
+        self._step_trees[edit.step_idx] = self._snapshot_tree()
         self._history_files.append(set(edit.file_updates.keys()))
         self._prev_exit_code = outcome.exit_code
         self._prev_pass_rate = cur_pass_rate

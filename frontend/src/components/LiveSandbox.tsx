@@ -19,9 +19,9 @@ interface LiveSandboxProps {
 type GatingPreset = "strict" | "calibrated" | "permissive";
 
 const GATING_PRESETS: Record<GatingPreset, { label: string; delta_veto: number; sigma_fork: number }> = {
-  strict: { label: "Strict", delta_veto: 0.06, sigma_fork: 0.018 },
-  calibrated: { label: "Calibrated", delta_veto: 0.1032, sigma_fork: 0.0253 },
-  permissive: { label: "Permissive", delta_veto: 0.18, sigma_fork: 0.045 },
+  strict: { label: "Strict", delta_veto: 0.03, sigma_fork: 0.015 },
+  calibrated: { label: "Calibrated", delta_veto: 0.0455, sigma_fork: 0.0222 },
+  permissive: { label: "Permissive", delta_veto: 0.14, sigma_fork: 0.045 },
 };
 
 const DEFAULT_PROJECT_FILES: Record<string, string> = {

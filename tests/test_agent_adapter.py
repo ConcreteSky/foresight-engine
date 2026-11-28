@@ -207,3 +207,58 @@ def test_agent_adapter_real_cosine_traceback_and_fork_gate(tmp_path: Path) -> No
     assert res_sel.applied
     assert res_sel.execution is not None
     assert res_sel.execution.exit_code == 0
+
+
+def test_agent_adapter_non_polluting_git_history_and_real_prm(tmp_path: Path) -> None:
+    """Verify ForesightAgentWrapper NEVER adds commits to user git history and works with real PRM."""
+    from foresight.pure_prm import PurePythonPRMEnsemble
+
+    repo = tmp_path / "clean_git_repo"
+    _init_sample_git_repo(repo)
+    head_before = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    count_before = subprocess.run(
+        ["git", "rev-list", "--count", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    weights_path = Path(__file__).resolve().parents[1] / "artifacts" / "prm_weights.json"
+    bundle = PurePythonPRMEnsemble.load_bundle(weights_path)
+    wrapper = ForesightAgentWrapper(
+        repo,
+        issue_text="Guard ZeroDivisionError in safe_div",
+        pre_model=bundle["pre"],
+        post_model=bundle["post"],
+        gating_cfg=GatingConfig(delta_veto=0.30, sigma_fork=0.40),
+        backtrack_cfg=BacktrackConfig(n_max=2, delta_hyst=0.05),
+        worktree_root=tmp_path / "wts_real",
+    )
+
+    good_edit = ProposedEdit(
+        step_idx=1,
+        action_summary="Guard division by zero in safe_div",
+        unified_diff=(
+            "diff --git a/math_ops.py b/math_ops.py\n"
+            "--- a/math_ops.py\n"
+            "+++ b/math_ops.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            " def safe_div(a, b):\n"
+            "+    if b == 0:\n"
+            "+        return None\n"
+            "     return a / b\n"
+        ),
+        file_updates={
+            "math_ops.py": "def safe_div(a, b):\n    if b == 0:\n        return None\n    return a / b\n"
+        },
+    )
+    res = wrapper.step(good_edit, _run_real_pytest)
+    assert res.decision in {"COMMIT", "VETO", "BACKTRACKED", "FORK_REQUIRED"}
+
+    head_after = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    count_after = subprocess.run(
+        ["git", "rev-list", "--count", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert head_before == head_after
+    assert count_before == count_after

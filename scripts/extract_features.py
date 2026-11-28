@@ -32,8 +32,11 @@ if str(_ROOT / "src") not in sys.path:
 
 from foresight.ast_graph import ASTCallGraph, BlastRadiusResult  # noqa: E402
 from foresight.features import (  # noqa: E402
+    MAX_TOKEN_BUDGET,
     build_step_feature_record,
+    compute_gold_patch_hygiene,
     compute_thrash_ratio,
+    estimate_step_tokens,
     run_ruff_error_count,
     split_source_and_test_diff,
 )
@@ -41,6 +44,16 @@ from foresight.store import TrajectoryStore  # noqa: E402
 from foresight.tree_search import compute_progress_score  # noqa: E402
 
 _PY_FILE_RE = re.compile(r"([A-Za-z0-9_./-]+\.py)")
+_OPEN_CMD_RE = re.compile(r"\b(?:open|goto|view)\s+([A-Za-z0-9_./-]+\.py)", re.IGNORECASE)
+_EDIT_CMD_RE = re.compile(r"edit\s+(\d+):(\d+)\s*\n(.*?)(?:\nend_of_edit|\Z)", re.DOTALL | re.IGNORECASE)
+_STR_REPLACE_RE = re.compile(
+    r"(?:str_replace_editor|str_replace|insert)\b.*?(?:--path|path=|\s)([A-Za-z0-9_./-]+\.py)",
+    re.IGNORECASE,
+)
+_HEREDOC_PY_RE = re.compile(
+    r"cat\s+<<\s*['\"]?(\w+)['\"]?\s*>\s*([A-Za-z0-9_./-]+\.py)\s*\n(.*?)\n\1",
+    re.DOTALL,
+)
 _EXIT_CODE_RE = re.compile(r"exit(?:ed with| code| status)[:\s]+(\d+)", re.IGNORECASE)
 _PYTEST_PASS_RE = re.compile(r"(\d+)\s+passed", re.IGNORECASE)
 _PYTEST_FAIL_RE = re.compile(r"(\d+)\s+(?:failed|error|errors)", re.IGNORECASE)
@@ -71,15 +84,52 @@ def _extract_code_from_diff(unified_diff: str) -> dict[str, str]:
     return {k: "\n".join(v) for k, v in per_file.items() if v}
 
 
-def _extract_step_python_edits(action: str) -> tuple[str, dict[str, str]]:
-    """Extract ONLY real unified diffs or fenced Python code blocks from an agent action.
-
-    Never wraps raw bash tool commands (``str_replace_editor ...``) as fake Python diffs.
-    """
+def _extract_step_python_edits(
+    action: str,
+    current_open_file: str | None = None,
+) -> tuple[str, dict[str, str]]:
+    """Extract real Python edits from unified diffs, SWE-agent edit/str_replace, heredocs, or code blocks."""
     if "diff --git " in action and "+++ b/" in action:
         return action, _extract_code_from_diff(action)
 
-    # Check for explicit fenced Python code blocks targeting a mentioned .py file
+    # 1. Heredoc file write: cat << 'EOF' > path/to/file.py
+    m_here = _HEREDOC_PY_RE.search(action)
+    if m_here:
+        target = m_here.group(2).replace("\\", "/").lstrip("./")
+        code = m_here.group(3).strip()
+        if code:
+            diff_lines = [f"diff --git a/{target} b/{target}", f"+++ b/{target}"]
+            diff_lines.extend("+" + ln for ln in code.splitlines()[:80])
+            return "\n".join(diff_lines), {target: code}
+
+    # 2. Classic SWE-agent `edit <start>:<end>\n<code>\nend_of_edit` targeting open .py file
+    m_edit = _EDIT_CMD_RE.search(action)
+    if m_edit:
+        mentioned = _PY_FILE_RE.findall(action)
+        target = (mentioned[0] if mentioned else (current_open_file or "")).replace("\\", "/").lstrip("./")
+        code = m_edit.group(3).strip()
+        if target.endswith(".py") and code:
+            diff_lines = [f"diff --git a/{target} b/{target}", f"+++ b/{target}"]
+            diff_lines.extend("+" + ln for ln in code.splitlines()[:80])
+            return "\n".join(diff_lines), {target: code}
+
+    # 3. str_replace_editor / str_replace / insert with new_str / file_text
+    m_sr = _STR_REPLACE_RE.search(action)
+    if m_sr:
+        target = m_sr.group(1).replace("\\", "/").lstrip("./")
+        # Extract code after new_str / file_text or fenced block
+        blocks = _CODE_BLOCK_RE.findall(action)
+        if blocks:
+            code = blocks[-1].strip()
+        else:
+            m_new = re.search(r"(?:new_str|file_text)\s*[=:]\s*['\"]{1,3}(.*?)['\"]{1,3}", action, re.DOTALL)
+            code = m_new.group(1).strip() if m_new else ""
+        if code:
+            diff_lines = [f"diff --git a/{target} b/{target}", f"+++ b/{target}"]
+            diff_lines.extend("+" + ln for ln in code.splitlines()[:80])
+            return "\n".join(diff_lines), {target: code}
+
+    # 4. Explicit fenced Python code blocks targeting a mentioned .py file
     mentioned = _PY_FILE_RE.findall(action)
     blocks = _CODE_BLOCK_RE.findall(action)
     if mentioned and blocks:
@@ -171,11 +221,19 @@ def _load_or_build_repo_graph(
         mirror_path = mirrors_dir / f"{safe_repo}.git"
         if not mirror_path.exists() and clone_missing:
             mirrors_dir.mkdir(parents=True, exist_ok=True)
+            # Blobless bare clone supports true historical base_commit checkouts without full blob download
             subprocess.run(
-                ["git", "clone", "--bare", "--depth", "1", f"https://github.com/{repo}.git", str(mirror_path)],
+                [
+                    "git",
+                    "clone",
+                    "--bare",
+                    "--filter=blob:none",
+                    f"https://github.com/{repo}.git",
+                    str(mirror_path),
+                ],
                 capture_output=True,
                 text=True,
-                timeout=45,
+                timeout=60,
                 check=False,
             )
         if mirror_path.exists():
@@ -233,6 +291,28 @@ def _ruff_count_for_snippets(snippets: dict[str, str], use_ruff: bool) -> int:
         return run_ruff_error_count(paths, cwd=root)
 
 
+def _load_swebench_meta() -> dict[str, dict[str, str]]:
+    """Load exact (base_commit, gold_patch) lookup from SWE-bench_Lite & SWE-bench_Verified."""
+    meta: dict[str, dict[str, str]] = {}
+    try:
+        from datasets import load_dataset
+    except ImportError:
+        return meta
+    for ds_name in ("princeton-nlp/SWE-bench_Lite", "princeton-nlp/SWE-bench_Verified"):
+        try:
+            ds = load_dataset(ds_name, split="test")
+            for row in ds:
+                iid = str(row.get("instance_id") or "")
+                if iid and iid not in meta:
+                    meta[iid] = {
+                        "base_commit": str(row.get("base_commit") or "HEAD"),
+                        "gold_patch": str(row.get("patch") or ""),
+                    }
+        except Exception:
+            continue
+    return meta
+
+
 def extract_features_from_trajectories(
     trajectories: list[dict[str, Any]],
     *,
@@ -240,16 +320,20 @@ def extract_features_from_trajectories(
     mirrors_dir: Path | None = None,
     clone_missing: bool = False,
     use_ruff: bool = False,
+    swebench_meta: dict[str, dict[str, str]] | None = None,
     emb_dim: int = 16,
 ) -> list[dict[str, Any]]:
-    """Convert raw multi-rollout trajectories into schema-compliant step feature records."""
+    """Convert raw multi-rollout trajectories into leak-free, schema-compliant step feature records."""
     all_records: list[dict[str, Any]] = []
     mem_cache: dict[tuple[str, str], ASTCallGraph] = {}
+    sb_meta = swebench_meta or {}
 
     for traj in trajectories:
         instance_id = str(traj["instance_id"])
         repo = str(traj["repo"])
-        base_commit = str(traj.get("base_commit", "HEAD"))
+        matched_sb = sb_meta.get(instance_id, {})
+        base_commit = str(matched_sb.get("base_commit") or traj.get("base_commit") or "HEAD")
+        gold_patch = str(matched_sb.get("gold_patch") or traj.get("gold_patch") or "")
         rollout_id = str(traj["rollout_id"])
         resolved = bool(traj["resolved"])
         issue_text = str(traj.get("problem_statement", ""))
@@ -266,7 +350,16 @@ def extract_features_from_trajectories(
             ]
 
         total_steps = len(steps)
-        total_tokens = float(traj.get("total_tokens", total_steps * 1400.0))
+        per_step_tokens = [
+            estimate_step_tokens(
+                str(s.get("thought", "")),
+                str(s.get("action", "")),
+                str(s.get("observation", "")),
+                s.get("tokens"),
+            )
+            for s in steps
+        ]
+        total_tokens = float(sum(per_step_tokens))
 
         # Strictly base_commit graph (zero future model_patch leakage at step 0!)
         graph = _load_or_build_repo_graph(
@@ -288,6 +381,9 @@ def extract_features_from_trajectories(
         localized = False
         has_repro = False
         history_files: list[set[str]] = []
+        current_open_file: str | None = None
+        cum_tokens = 0.0
+        had_any_regression = False
 
         step_records_for_rollout: list[dict[str, Any]] = []
 
@@ -295,13 +391,21 @@ def extract_features_from_trajectories(
             action = str(step.get("action", ""))
             obs = str(step.get("observation", ""))
             thought = str(step.get("thought", ""))
+            step_tok = per_step_tokens[s_idx]
+
+            # Track currently opened .py file for classic SWE-agent `edit start:end` commands
+            m_open = _OPEN_CMD_RE.search(action)
+            if m_open:
+                current_open_file = m_open.group(1).replace("\\", "/").lstrip("./")
 
             is_last_step = s_idx == total_steps - 1
             if is_last_step and model_patch:
                 step_diff = model_patch
                 mod_snippets = _extract_code_from_diff(model_patch)
             else:
-                step_diff, mod_snippets = _extract_step_python_edits(action)
+                step_diff, mod_snippets = _extract_step_python_edits(
+                    action, current_open_file=current_open_file
+                )
 
             diff_metrics = split_source_and_test_diff(step_diff)
             touched = set(diff_metrics.source_files) | set(diff_metrics.test_files) | set(mod_snippets.keys())
@@ -330,10 +434,11 @@ def extract_features_from_trajectories(
                     # Query existing base_commit call graph for any referenced source files
                     fan = 0
                     for rel in touched:
-                        summary = graph.files.get(rel.replace("\\", "/").lstrip("./"))
+                        norm_rel = rel.replace("\\", "/").lstrip("./")
+                        summary = graph.files.get(norm_rel)
                         if summary is not None:
-                            for sym in summary.defined_symbols:
-                                fan += len(graph.symbol_callers.get(sym, ()))
+                            edges = graph.caller_edges_for({norm_rel}, set(summary.defined_symbols))
+                            fan += len({e["source"] for e in edges})
                     blast = BlastRadiusResult(
                         ast_parse_ok=1,
                         syntax_error_count=0,
@@ -358,14 +463,15 @@ def extract_features_from_trajectories(
                 best_test_pass_improved=improved or best_pass_rate > 0.0,
             )
             thrash_prev = compute_thrash_ratio(history_files, touched)
-            tokens_rem_frac = max(0.0, 1.0 - (s_idx + 1) / float(max(1, total_steps)))
-            y_rem_tokens = total_tokens * tokens_rem_frac
 
-            bloat_pen = min(0.5, diff_metrics.source_diff_lines / 300.0)
-            scatter_pen = min(0.3, diff_metrics.unrelated_file_scatter * 0.1)
-            syntax_pen = 0.5 if blast.ast_parse_ok == 0 else 0.0
-            y_hygiene = max(0.0, min(1.0, 1.0 - bloat_pen - scatter_pen - syntax_pen))
+            # Causal prefix-only token budget fraction (ZERO future-length leakage!)
+            cum_tokens += step_tok
+            tokens_rem_frac = max(0.0, 1.0 - cum_tokens / MAX_TOKEN_BUDGET)
+            y_rem_tokens = max(0.0, total_tokens - cum_tokens)
+
             y_reg = 1 if (delta_failed > 0 or (prev_tests_ran == 1 and cur_pass_rate < prev_pass_rate)) else 0
+            if y_reg == 1:
+                had_any_regression = True
 
             ruff_errs = blast.syntax_error_count + _ruff_count_for_snippets(mod_snippets, use_ruff)
 
@@ -394,9 +500,10 @@ def extract_features_from_trajectories(
                 post_stderr=post_stderr,
                 resolved=resolved,
                 y_reg=y_reg,
-                y_hygiene=y_hygiene,
+                y_hygiene=0.5,  # Filled episode-level below from non-circular gold_patch / outcome
                 y_rem_tokens=y_rem_tokens,
                 action_summary=summary_text,
+                step_tokens=step_tok,
                 emb_dim=emb_dim,
             )
             step_records_for_rollout.append(rec)
@@ -408,6 +515,22 @@ def extract_features_from_trajectories(
             prev_passed = passed
             prev_failed = failed
             prev_stderr = post_stderr
+
+        # Non-circular training-only y_hygiene (gold_patch proximity or held-out episode outcome)
+        final_thrash = (
+            float(step_records_for_rollout[-1]["thrash_ratio_prev"])
+            if step_records_for_rollout
+            else 0.0
+        )
+        ep_hygiene, _ = compute_gold_patch_hygiene(
+            model_patch,
+            gold_patch,
+            resolved=resolved,
+            had_regression=had_any_regression,
+            final_thrash=final_thrash,
+        )
+        for cur in step_records_for_rollout:
+            cur["y_hygiene"] = ep_hygiene
 
         for i in range(len(step_records_for_rollout) - 1):
             nxt = step_records_for_rollout[i + 1]
@@ -430,10 +553,16 @@ def main() -> int:
     parser.add_argument("--mirrors-dir", default="", help="Optional bare-mirror directory for repo-wide AST.")
     parser.add_argument("--clone-missing", action="store_true", help="Clone missing bare mirrors from GitHub.")
     parser.add_argument("--use-ruff", action="store_true", help="Run real ruff check on modified .py edits.")
+    parser.add_argument(
+        "--align-swebench",
+        action="store_true",
+        help="Align base_commit & gold_patch from SWE-bench.",
+    )
     parser.add_argument("--limit", type=int, default=0, help="Optional limit on trajectories.")
     args = parser.parse_args()
 
     mirrors_path = Path(args.mirrors_dir) if args.mirrors_dir else None
+    sb_meta = _load_swebench_meta() if args.align_swebench else {}
     with TrajectoryStore(Path(args.db_path)) as store:
         trajs = store.load_trajectories(limit=args.limit or None)
         records = extract_features_from_trajectories(
@@ -442,20 +571,29 @@ def main() -> int:
             mirrors_dir=mirrors_path,
             clone_missing=args.clone_missing,
             use_ruff=args.use_ruff,
+            swebench_meta=sb_meta,
         )
         if not records:
             print("Error: no step feature records extracted.", file=sys.stderr)
             return 2
         out_path = store.write_features_parquet(records, Path(args.out_parquet))
 
+    edit_steps = [r for r in records if int(r["source_diff_lines"]) > 0 or int(r["test_diff_lines"]) > 0]
     nonzero_fan = sum(1 for r in records if int(r["call_graph_fan_in"]) > 0)
+    edit_nonzero_fan = sum(1 for r in edit_steps if int(r["call_graph_fan_in"]) > 0)
+    nonzero_ruff = sum(1 for r in records if int(r["ruff_new_errors"]) > 0)
     tests_ran_cnt = sum(1 for r in records if int(r["prev_tests_ran"]) == 1)
+    sb_matched = sum(1 for t in trajs if str(t["instance_id"]) in sb_meta)
     print(
         json.dumps(
             {
                 "trajectories_processed": len(trajs),
+                "swebench_aligned_trajectories": sb_matched,
                 "step_records": len(records),
+                "edit_steps": len(edit_steps),
                 "nonzero_call_graph_fan_in_steps": nonzero_fan,
+                "edit_steps_with_fan_in_pct": round(100.0 * edit_nonzero_fan / max(1, len(edit_steps)), 2),
+                "nonzero_ruff_steps": nonzero_ruff,
                 "prev_tests_ran_steps": tests_ran_cnt,
                 "out_parquet": str(out_path),
                 "compute_env": "local_cpu",
