@@ -65,7 +65,7 @@ def categorize_false_positive(rec: dict[str, Any]) -> str:
 
 
 def categorize_false_negative(rec: dict[str, Any]) -> str:
-    """Categorize why 'silent dogshit' slipped past M_pre with low predicted risk."""
+    """Categorize why a silent regression or unverified failure slipped past M_pre with low risk."""
     if int(rec.get("call_graph_fan_in", 0)) == 0 and int(rec.get("source_diff_lines", 0)) > 0:
         return "Dynamic/reflection calls invisible to static AST fan-in"
     if float(rec.get("step_frac", 0.0)) >= 0.65 and int(rec.get("ast_parse_ok", 1)) == 1:
@@ -104,7 +104,7 @@ def run_error_analysis(
 
     # Top 10 False Positives: ground truth resolved=True (y_bad==0), yet highest predicted risk
     fp_candidates: list[dict[str, Any]] = []
-    # Top 10 False Negatives: ground truth unresolved/dogshit (y_bad==1), yet lowest predicted risk
+    # Top 10 False Negatives: ground truth unresolved/failing (y_bad==1), yet lowest predicted risk
     fn_candidates: list[dict[str, Any]] = []
 
     fp_taxonomy: Counter[str] = Counter()
@@ -245,7 +245,7 @@ def run_error_analysis(
     lines.extend(
         [
             "",
-            "### False Negatives ('Silent Dogshit' Slipping Past $M_{\\text{pre}}$)",
+            "### False Negatives (Silent Regression or Unverified Failure Slipping Past $M_{\\text{pre}}$)",
             "| Failure Category | Step Count |",
             "| :--- | :---: |",
         ]
@@ -295,7 +295,7 @@ def run_error_analysis(
             "",
             "## 5. Per-Repository Cross-Repo Generalization (Mixed-Outcome Repos)",
             "",
-            "| Repository | Evaluated Steps | Failure/Dogshit Rate | Unseen-Repo AUROC |",
+            "| Repository | Evaluated Steps | Failure Rate | Unseen-Repo AUROC |",
             "| :--- | :---: | :---: | :---: |",
         ]
     )

@@ -1,6 +1,6 @@
 # Execution-Grounded Foresight Engine
 
-An end-to-end AI systems & research project implementing a **Multi-Horizon Implicit World Model**, **Budget-Aware Additive Backtracking**, and **Uncertainty-Gated Git Worktree Tree Search** for AI coding agents trained on real multi-rollout SWE-agent trajectories.
+Pre-commit risk scoring, AST call-graph analysis, and budget-aware backtracking for coding agents.
 
 - **Repository:** [https://github.com/ConcreteSky/foresight-engine](https://github.com/ConcreteSky/foresight-engine)
 - **Live Web Lab:** [https://foresight-engine-two.vercel.app](https://foresight-engine-two.vercel.app)
@@ -8,7 +8,7 @@ An end-to-end AI systems & research project implementing a **Multi-Horizon Impli
 ---
 
 ## Project Overview
-Autonomous coding agents frequently drift into bloated, syntax-broken, or regression-inducing patches ("silent dogshit") before running expensive test suites. The **Execution-Grounded Foresight Engine** evaluates every proposed edit **before execution** using cached Python AST call-graph blast radius, separated source/test diff metrics, and execution telemetry—vetoing confident drops, backtracking cleanly via an additive budget-aware retry value ($V_{\text{retry}}$) when post-execution viability collapses, and selectively forking 2 isolated `git worktree` branches only on calibrated epistemic uncertainty blind spots.
+Before a coding agent runs tests on a proposed Python patch, Foresight parses the modified files with an import-qualified AST call-graph and scores the edit with a 5-model `HistGradientBoosting` ensemble trained on 2,027 real SWE-agent trajectories. Based on the predicted risk and ensemble disagreement, it either commits the edit, vetoes it before execution, forks two isolated git worktrees on uncertain steps, or rolls back to an earlier snapshot when tests regress.
 
 ### Key Features
 - **Zero-Leakage Pre/Post Schema (`src/foresight/schema.py`):** Strictly separates `PRE_COMMIT_COLS` ($M_{\text{pre}}$) from `POST_EXEC_COLS` ($M_{\text{post}}$) with automated leakage assertions and repo-disjoint Leave-One-Repo-Out (LORO) cross-validation.
@@ -67,15 +67,15 @@ Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 di
 | Worktree Fork Rate / Thresholds | `14.99%` ($\delta=0.1032, \sigma=0.0253$) | **`14.99%`** ($\delta=0.0455, \sigma=0.0222$) |
 | Selective Risk (10% → 100%) / ECE (Platt) | `1.75% → 6.76%` / `0.0095` | **`1.80% → 6.98%`** / **`0.0064`** |
 
-### Gate 0B — 4-Way Matched-Token-Budget Comparison (350 Held-Out Issues, Real Step Tokens)
-| Policy | Clean-Pass Rate | Raw Pass Rate | Regression Rate | Mean Tokens | Mean Steps |
+### Gate 0B — Equal Token Cap (40k) — Offline Rollout Replay (350 Held-Out Issues, Real Step Tokens)
+| Policy | Clean-Pass Rate (95% CI) | Raw Pass Rate | Regression Rate (95% CI) | Mean Tokens | Mean Steps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Strong Heuristic Baseline | `11.43%` | `12.29%` | `4.29%` | `14,674` | `43.13` |
-| Matched-Token Best-of-N | `11.43%` | `12.00%` | `7.14%` | `30,674` | `88.82` |
-| Depth-1 PRM ($M_{\text{pre}}$ only) | **`14.57%`** | `14.86%` | `4.29%` | `22,444` | `65.16` |
-| **Foresight Tree Search (Full)** | **`14.00%`** | `14.00%` | **`3.71%`** | `22,777` | **`32.87`** |
+| Strong Heuristic Baseline | `11.43%` `[8.29%, 14.57%]` | `12.29%` | `4.29%` `[2.29%, 6.57%]` | `14,674` | `43.13` |
+| Matched-Token Best-of-N | `11.43%` `[8.29%, 14.57%]` | `12.00%` | `7.14%` `[4.57%, 10.00%]` | `30,674` | `88.82` |
+| Depth-1 PRM ($M_{\text{pre}}$ only) | **`14.57%`** `[10.86%, 18.29%]` | `14.86%` | `4.29%` `[2.29%, 6.29%]` | `22,444` | `65.16` |
+| **Foresight Tree Search (Full)** | **`14.00%`** `[10.57%, 17.43%]` | `14.00%` | **`3.71%`** `[1.71%, 5.71%]` | `22,777` | **`32.87`** |
 
-> Removing the future-length confound lowered raw scalar AUROC from `0.7378` to `0.6939` (honest causal signal) while **improving** downstream PRM Clean-Pass Rate from `12.86%` to **`14.00%`–`14.57%`** (**+2.57 to +3.14 pp** over Strong Heuristic and Best-of-N) and cutting executed steps by **2.7×** (`32.87` vs. `88.82`). Full breakdowns are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack. The step reduction (`32.87` vs. `88.82` steps) is measured under offline replay, and 95% CIs are computed with `B = 2000` paired bootstrap resamples (`scripts/bootstrap_ci.py`, `seed = 42`). Full breakdowns are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
@@ -150,9 +150,10 @@ For full `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` dense code em
 ---
 
 ## Honest Known Limitations
-1. **CPU Scalar Baseline vs. Cloud GPU Neural PRM:** In the local CPU `HistGradientBoosting` baseline (`0.6939` leak-free AUROC), each target head is fit independently (`with_aux == no_aux == 0.6939`). Reaching $\ge 0.72$ leak-free AUROC and measuring shared-trunk Auxiliary Next-Step Dynamics gains with full 384-dim `BAAI/bge-small-en-v1.5` embeddings requires running [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on Google Colab Pro (`cloud_gpu`).
-2. **Closed-Loop Docker Evaluation Requires Docker + LLM API Key:** [scripts/run_closed_loop_eval.py](scripts/run_closed_loop_eval.py) implements the full 10–15 issue `SWE-bench_Lite` Docker comparison (`Unsteered` vs. `ForesightAgentWrapper`), ready to run on any host with Docker Desktop or GitHub Codespaces and an LLM API key; the 350-issue Exp 0B table above is offline multi-rollout replay with real per-step token accounting.
-3. **Top-20 Repo Mirroring & `gold_patch` Coverage:** The local v2.0 dataset mirrors the top 20 repositories (`2,147` non-zero `call_graph_fan_in` steps, `7,299` non-zero `ruff` steps). Because `nebius/SWE-agent-trajectories` covers open-source repos disjoint from `SWE-bench_Lite`/`Verified`, `y_hygiene` uses the non-circular post-execution episode quality score (`post_exec_outcome`) documented in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+1. **Sample-Size Uncertainty:** On 350 issues, small percentage differences between policies can fall within sampling noise; 95% bootstrap confidence intervals are reported alongside all Gate 0B rates.
+2. **Neural vs. Tabular Ablation:** On Colab T4 GPU (`43,943` steps, `250` repos), the 5-model PyTorch MLP on frozen 384-dim `BAAI/bge-small-en-v1.5` embeddings scored `0.6197` LORO AUROC without Auxiliary Next-Step Dynamics and `0.6084` with it, below the 15-feature `HistGradientBoosting` ensemble (`0.6939`), so we deploy the compact `< 2 MB` tabular model.
+3. **Offline Replay vs. Live Docker Evaluation:** Gate 0B replays logged multi-rollout trajectories offline. [scripts/run_closed_loop_eval.py](scripts/run_closed_loop_eval.py) implements the 10–15 issue `SWE-bench_Lite` Docker comparison (`Unsteered` vs. `ForesightAgentWrapper`) and requires a host with Docker Desktop or GitHub Codespaces plus an LLM API key.
+4. **Top-20 Repo Mirroring & `gold_patch` Coverage:** The local v2.0 dataset mirrors the top 20 repositories (`2,147` non-zero `call_graph_fan_in` steps, `7,299` non-zero `ruff` steps). Because the 350 streamed `nebius/SWE-agent-trajectories` issues are disjoint from `SWE-bench_Lite`/`Verified`, `y_hygiene` uses the non-circular `post_exec_outcome` quality target documented in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Documentation & License
 - [Technical Report (Workshop Paper + 4 Figures)](docs/TECHNICAL_REPORT.md)

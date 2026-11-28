@@ -24,7 +24,7 @@ Computed strictly from **43,943** real Leave-Repos-Out (LORO) out-of-fold step p
 | Early-stage exploratory edit before repro test stabilization | `162` |
 | Iterative debugging on target file flagged as thrashing | `107` |
 
-### False Negatives ('Silent Dogshit' Slipping Past $M_{\text{pre}}$)
+### False Negatives (Silent Regression or Unverified Failure Slipping Past $M_{\text{pre}}$)
 | Failure Category | Step Count |
 | :--- | :---: |
 | Cross-repo test-runner variance (missing local test signal) | `3` |
@@ -60,7 +60,7 @@ Computed strictly from **43,943** real Leave-Repos-Out (LORO) out-of-fold step p
 
 ## 5. Per-Repository Cross-Repo Generalization (Mixed-Outcome Repos)
 
-| Repository | Evaluated Steps | Failure/Dogshit Rate | Unseen-Repo AUROC |
+| Repository | Evaluated Steps | Failure Rate | Unseen-Repo AUROC |
 | :--- | :---: | :---: | :---: |
 | `tobymao/sqlglot` | `1299` | `99.5%` | **`0.9094`** |
 | `duo-labs/parliament` | `70` | `71.4%` | **`0.8470`** |

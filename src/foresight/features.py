@@ -276,7 +276,7 @@ def build_step_feature_record(
     issue_cos = compute_issue_symbol_cosine(issue_text, unified_diff, blast.touched_symbols)
     tb_repeat = compute_traceback_repeat_sim(prev_stderr, post_stderr)
 
-    # Label silent_dogshit / fail: unresolved rollout OR regression/bloat/broken syntax
+    # Label unverified failure: unresolved rollout OR regression/bloat/broken syntax
     y_pass = 1 if resolved else 0
     y_silent_dogshit = 1 if (not resolved or y_reg == 1 or blast.ast_parse_ok == 0) else 0
 

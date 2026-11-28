@@ -136,12 +136,12 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
           )}
         </section>
 
-        {/* Pencil-Ruled 4-Way Matched-Token Table */}
+        {/* Pencil-Ruled 4-Way Equal Token Cap Table */}
         <section className="panel">
           <h3 className="panel-title">
-            4-Way Matched-Token Comparison{" "}
+            Equal Token Cap (40k) — Offline Rollout Replay{" "}
             <span className="mono" style={{ fontSize: "0.76rem", color: "var(--pencil-mid)", fontWeight: 400 }}>
-              (budget {(benchmarks.token_budget ?? 40000).toLocaleString()} tok)
+              (cap {(benchmarks.token_budget ?? 40000).toLocaleString()} tok)
             </span>
           </h3>
           <table className="data-table">
@@ -171,6 +171,10 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
               ))}
             </tbody>
           </table>
+
+          <p style={{ margin: "10px 0 0", fontSize: "0.76rem", color: "var(--pencil-mid)" }}>
+            Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent&apos;s subsequent steps would change after a veto or backtrack.
+          </p>
 
           <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--pencil-faint)", fontSize: "0.82rem", display: "flex", gap: 18, flexWrap: "wrap" }}>
             <a

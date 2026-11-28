@@ -39,18 +39,21 @@ In v2.0, we eliminated future trajectory-length leakage (`step_frac` now divides
 
 ---
 
-## 2. Gate 0B — 4-Way Matched-Token-Budget Evaluation (350 Held-Out Issues, Real Step Tokens)
+## 2. Gate 0B — Equal Token Cap (40k) — Offline Rollout Replay (350 Held-Out Issues, Real Step Tokens)
 
-Evaluated on all **350 held-out issues** across **250 unseen repositories** using strictly out-of-fold LORO predictions and **real per-step token counts** (`step_tokens` from logged text lengths, no flat `1400.0` constant) at an identical **40,000-token budget**:
+Evaluated on all **350 held-out issues** across **250 unseen repositories** using out-of-fold LORO predictions and **real per-step token counts** (`step_tokens` from logged text lengths, no flat `1400.0` constant) under an equal **40,000-token cap**. 95% confidence intervals are computed via `B = 2000` paired bootstrap resamples over `instance_id` (`scripts/bootstrap_ci.py`, `seed = 42`):
 
-| Policy | Clean-Pass Rate | Raw Pass Rate | Regression Rate | Mean Tokens | Mean Steps | Vetoes | Forks | Backtracks |
+| Policy | Clean-Pass Rate (95% CI) | Raw Pass Rate (95% CI) | Regression Rate (95% CI) | Mean Tokens | Mean Steps | Vetoes | Forks | Backtracks |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Strong Heuristic Baseline** | `11.43%` | `12.29%` | `4.29%` | `14,674` | `43.13` | `1,308` | `0` | `48` |
-| **Matched-Token Best-of-N** | `11.43%` | `12.00%` | `7.14%` | `30,674` | `88.82` | `0` | `0` | `0` |
-| **Depth-1 PRM** ($M_{\text{pre}}$ only) | **`14.57%`** | `14.86%` | `4.29%` | `22,444` | `65.16` | `1,186` | `0` | `0` |
-| **Foresight Tree Search (Full)** | **`14.00%`** | `14.00%` | **`3.71%`** | `22,777` | **`32.87`** | `880` | `656` | `810` |
+| **Strong Heuristic Baseline** | `11.43%` `[8.29%, 14.57%]` | `12.29%` `[8.86%, 15.71%]` | `4.29%` `[2.29%, 6.57%]` | `14,674` | `43.13` | `1,308` | `0` | `48` |
+| **Matched-Token Best-of-N** | `11.43%` `[8.29%, 14.57%]` | `12.00%` `[8.57%, 15.43%]` | `7.14%` `[4.57%, 10.00%]` | `30,674` | `88.82` | `0` | `0` | `0` |
+| **Depth-1 PRM** ($M_{\text{pre}}$ only) | **`14.57%`** `[10.86%, 18.29%]` | `14.86%` `[11.14%, 18.57%]` | `4.29%` `[2.29%, 6.29%]` | `22,444` | `65.16` | `1,186` | `0` | `0` |
+| **Foresight Tree Search (Full)** | **`14.00%`** `[10.57%, 17.43%]` | `14.00%` `[10.57%, 17.43%]` | **`3.71%`** `[1.71%, 5.71%]` | `22,777` | **`32.87`** | `880` | `656` | `810` |
+
+Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack.
 
 ### Key Takeaways (v2.0)
-- **Eliminating leakage improved downstream policy quality:** Once `step_frac`/`tokens_rem_frac` stopped leaking future length, PRM-guided policies jumped from `12.86%` to **`14.00%`–`14.57%`** Clean-Pass Rate (**+2.57 to +3.14 pp** over both Strong Heuristic and Matched-Token Best-of-N).
-- **Lowest Regression Rate & 2.7× Fewer Steps:** Full Foresight Tree Search achieves the **lowest regression rate (`3.71%`)** across all 4 policies (nearly half of Best-of-N's `7.14%`) while executing **2.7× fewer steps** than Best-of-N (`32.87` vs. `88.82`) and **2.0× fewer steps** than Depth-1 PRM (`65.16`), saving **25.7% tokens** vs. Best-of-N.
-- **Closed-Loop Docker Evaluation:** `scripts/run_closed_loop_eval.py` is ready for 10–15 issue `SWE-bench_Lite` Docker evaluation on any host with Docker + an LLM API key.
+- **Sample-size honesty:** On 350 issues, small percentage differences between policies can fall within sampling noise; overlapping 95% CIs are shown above alongside point estimates.
+- **Step and regression reductions measured under offline replay:** Full Foresight Tree Search records the lowest regression rate (`3.71%` vs. `7.14%` Best-of-N) and fewest steps (`32.87` vs. `88.82` Best-of-N, `65.16` Depth-1 PRM) measured under offline replay, spending `22,777` mean tokens vs. `30,674` for Best-of-N.
+- **Colab T4 GPU Neural Ablation:** On the same 43,943 leak-free steps across 250 unseen repos, the 5-model PyTorch MLP on 384-dim `BAAI/bge-small-en-v1.5` embeddings scored `0.6197` (No Aux) and `0.6084` (With Aux), underperforming the 15-feature `HistGradientBoosting` ensemble (`0.6939` local / `0.6936` Colab).
+- **Live Closed-Loop Pilot:** `scripts/run_closed_loop_eval.py` is implemented for 10–15 `SWE-bench_Lite` issues in isolated Docker containers, pending execution on a host with Docker + an LLM API key.

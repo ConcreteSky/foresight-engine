@@ -1,0 +1,79 @@
+{
+  "n_resamples": 2000,
+  "seed": 42,
+  "num_issues": 350,
+  "policies": {
+    "strong_heuristic": {
+      "num_issues": 350,
+      "clean_pass_rate": 0.1143,
+      "clean_pass_ci95": [
+        0.0829,
+        0.1457
+      ],
+      "raw_pass_rate": 0.1229,
+      "raw_pass_ci95": [
+        0.0886,
+        0.1571
+      ],
+      "regression_rate": 0.0429,
+      "regression_ci95": [
+        0.0229,
+        0.0657
+      ]
+    },
+    "matched_token_best_of_n": {
+      "num_issues": 350,
+      "clean_pass_rate": 0.1143,
+      "clean_pass_ci95": [
+        0.0829,
+        0.1457
+      ],
+      "raw_pass_rate": 0.12,
+      "raw_pass_ci95": [
+        0.0857,
+        0.1543
+      ],
+      "regression_rate": 0.0714,
+      "regression_ci95": [
+        0.0457,
+        0.1
+      ]
+    },
+    "depth1_prm": {
+      "num_issues": 350,
+      "clean_pass_rate": 0.1457,
+      "clean_pass_ci95": [
+        0.1086,
+        0.1829
+      ],
+      "raw_pass_rate": 0.1486,
+      "raw_pass_ci95": [
+        0.1114,
+        0.1857
+      ],
+      "regression_rate": 0.0429,
+      "regression_ci95": [
+        0.0229,
+        0.0629
+      ]
+    },
+    "foresight_tree_search": {
+      "num_issues": 350,
+      "clean_pass_rate": 0.14,
+      "clean_pass_ci95": [
+        0.1057,
+        0.1743
+      ],
+      "raw_pass_rate": 0.14,
+      "raw_pass_ci95": [
+        0.1057,
+        0.1743
+      ],
+      "regression_rate": 0.0371,
+      "regression_ci95": [
+        0.0171,
+        0.0571
+      ]
+    }
+  }
+}
