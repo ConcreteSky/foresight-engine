@@ -81,21 +81,42 @@ interface SandwormBackdropProps {
 }
 
 /**
- * Minimalist pen-and-ink Arrakis Sandworm (Shai-Hulud) coiling in a sweeping S-curve
- * from bottom-left to top-right across the full viewport, with mathematically exact
- * tubular contours, overlapping armored ring segments, and an open crysknife-toothed maw.
+ * Minimalist pen-and-ink Arrakis Sandworm (Shai-Hulud) coiling smoothly across the full
+ * viewport in a graceful reverse-Z serpentine path from off-screen bottom-left to off-screen
+ * top-right (both head and tail remain off-screen).
  */
 export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ variant = "workspace" }) => {
-  const opacity = variant === "intro" ? 0.22 : 0.14;
+  const opacity = variant === "intro" ? 0.19 : 0.12;
 
   const geometry = useMemo(() => {
-    // Sweeping S-curve cubic Bezier from bottom-left (-80, 870) to top-right (1450, 140)
-    const p0 = { x: -80, y: 870 };
-    const p1 = { x: 640, y: 940 };
-    const p2 = { x: 620, y: 20 };
-    const p3 = { x: 1445, y: 145 };
+    // 3 C1-continuous cubic Bezier segments forming a silky-smooth reverse-Z coil
+    // entering off-screen bottom-left (-180, 830) and exiting off-screen top-right (1780, 95)
+    const segs = [
+      {
+        p0: { x: -180, y: 830 },
+        p1: { x: 440, y: 860 },
+        p2: { x: 1220, y: 835 },
+        p3: { x: 1220, y: 635 },
+      },
+      {
+        p0: { x: 1220, y: 635 },
+        p1: { x: 1220, y: 435 },
+        p2: { x: 380, y: 465 },
+        p3: { x: 380, y: 265 },
+      },
+      {
+        p0: { x: 380, y: 265 },
+        p1: { x: 380, y: 65 },
+        p2: { x: 1160, y: 75 },
+        p3: { x: 1780, y: 95 },
+      },
+    ];
 
-    const evalPoint = (t: number) => {
+    const evalSpline = (globalT: number) => {
+      const scaled = Math.min(0.999999, Math.max(0, globalT)) * segs.length;
+      const segIdx = Math.min(segs.length - 1, Math.floor(scaled));
+      const t = scaled - segIdx;
+      const { p0, p1, p2, p3 } = segs[segIdx];
       const u = 1 - t;
       const x =
         u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x;
@@ -108,28 +129,46 @@ export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ v
       const len = Math.hypot(dx, dy) || 1;
       const tx = dx / len;
       const ty = dy / len;
-      // Unit normal pointing "up-left" of travel direction
       const nx = -ty;
       const ny = tx;
-      // Tapered tail (bottom-left) swelling into massive Arrakis worm body & flared collar at head
-      const r = 16 + 74 * Math.pow(t, 0.58) + 12 * Math.sin(t * Math.PI * 0.85);
+      // Sleek, monumental Arrakis sandworm girth — uniform with subtle organic taper
+      const r = 48 + 8 * Math.sin(globalT * Math.PI);
       return { x, y, tx, ty, nx, ny, r };
     };
 
-    const samples = 84;
+    // Build arc-length lookup table so annular rings are evenly spaced along the entire coil
+    const denseN = 360;
+    const rawPts: Array<ReturnType<typeof evalSpline> & { dist: number }> = [];
+    let acc = 0;
+    for (let i = 0; i <= denseN; i++) {
+      const p = evalSpline(i / denseN);
+      if (i > 0) {
+        const prev = rawPts[i - 1];
+        acc += Math.hypot(p.x - prev.x, p.y - prev.y);
+      }
+      rawPts.push({ ...p, dist: acc });
+    }
+    const totalLen = acc || 1;
+
+    const sampleAtDist = (targetDist: number) => {
+      let lo = 0;
+      let hi = rawPts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (rawPts[mid].dist < targetDist) lo = mid + 1;
+        else hi = mid;
+      }
+      return rawPts[lo];
+    };
+
     const upperPts: string[] = [];
     const lowerPts: string[] = [];
     const spinePts: string[] = [];
-
-    for (let i = 0; i <= samples; i++) {
-      const t = i / samples;
-      const p = evalPoint(t);
-      const ux = p.x + p.nx * p.r;
-      const uy = p.y + p.ny * p.r;
-      const lx = p.x - p.nx * p.r;
-      const ly = p.y - p.ny * p.r;
-      upperPts.push(`${ux.toFixed(1)} ${uy.toFixed(1)}`);
-      lowerPts.push(`${lx.toFixed(1)} ${ly.toFixed(1)}`);
+    const contourSteps = 180;
+    for (let i = 0; i <= contourSteps; i++) {
+      const p = sampleAtDist((i / contourSteps) * totalLen);
+      upperPts.push(`${(p.x + p.nx * p.r).toFixed(1)} ${(p.y + p.ny * p.r).toFixed(1)}`);
+      lowerPts.push(`${(p.x - p.nx * p.r).toFixed(1)} ${(p.y - p.ny * p.r).toFixed(1)}`);
       spinePts.push(`${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
     }
 
@@ -138,180 +177,89 @@ export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ v
     const bodyFillPath = `M ${upperPts[0]} L ${upperPts.slice(1).join(" L ")} L ${[...lowerPts].reverse().join(" L ")} Z`;
     const dorsalRidgePath = `M ${spinePts[0]} L ${spinePts.slice(1).join(" L ")}`;
 
-    // 64 overlapping armored chitin ring plates strictly following the S-curve normal & tangent
-    const ringCount = 64;
+    // Evenly spaced armored chitin ring segments every ~34px along the arc length
+    const ringSpacing = 34;
+    const ringCount = Math.floor(totalLen / ringSpacing);
     const rings: Array<{
       idx: number;
       mainArc: string;
       shadowArc: string;
-      hatchTicks: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+      scaleTick: { x1: number; y1: number; x2: number; y2: number } | null;
     }> = [];
 
-    for (let i = 2; i < ringCount; i++) {
-      const t = i / ringCount;
-      const p = evalPoint(t);
+    for (let i = 1; i < ringCount; i++) {
+      const p = sampleAtDist(i * ringSpacing);
       const ux = p.x + p.nx * p.r;
       const uy = p.y + p.ny * p.r;
       const lx = p.x - p.nx * p.r;
       const ly = p.y - p.ny * p.r;
-      // Cylindrical foreshortening: ring bows slightly forward along tangent
-      const bulge = p.r * 0.44;
+      // Cylindrical curvature bowing gently forward along the travel tangent
+      const bulge = p.r * 0.36;
       const cx = p.x + p.tx * bulge;
       const cy = p.y + p.ty * bulge;
       const mainArc = `M ${ux.toFixed(1)} ${uy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)}, ${lx.toFixed(1)} ${ly.toFixed(1)}`;
 
-      // Subtle trailing shadow crease behind each armored plate
-      const lag = Math.min(7, p.r * 0.11);
-      const sx1 = ux - p.tx * lag;
-      const sy1 = uy - p.ty * lag;
-      const sx2 = lx - p.tx * lag;
-      const sy2 = ly - p.ty * lag;
-      const scx = cx - p.tx * lag;
-      const scy = cy - p.ty * lag;
-      const shadowArc = `M ${sx1.toFixed(1)} ${sy1.toFixed(1)} Q ${scx.toFixed(1)} ${scy.toFixed(1)}, ${sx2.toFixed(1)} ${sy2.toFixed(1)}`;
+      const lag = 6;
+      const shadowArc = `M ${(ux - p.tx * lag).toFixed(1)} ${(uy - p.ty * lag).toFixed(1)} Q ${(cx - p.tx * lag).toFixed(1)} ${(cy - p.ty * lag).toFixed(1)}, ${(lx - p.tx * lag).toFixed(1)} ${(ly - p.ty * lag).toFixed(1)}`;
 
-      // Minimalist pen-and-ink shading ticks along the lower belly edge
-      const hatchTicks: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-      if (i % 2 === 0 && p.r > 32) {
-        const tickLen = Math.min(14, p.r * 0.22);
-        const bx = p.x - p.nx * (p.r * 0.88);
-        const by = p.y - p.ny * (p.r * 0.88);
-        hatchTicks.push({
-          x1: bx,
-          y1: by,
-          x2: bx + p.nx * tickLen + p.tx * 3,
-          y2: by + p.ny * tickLen + p.ty * 3,
-        });
-      }
-      rings.push({ idx: i, mainArc, shadowArc, hatchTicks });
+      const scaleTick =
+        i % 2 === 0
+          ? {
+              x1: p.x - p.nx * (p.r * 0.86),
+              y1: p.y - p.ny * (p.r * 0.86),
+              x2: p.x - p.nx * (p.r * 0.62) + p.tx * 2.5,
+              y2: p.y - p.ny * (p.r * 0.62) + p.ty * 2.5,
+            }
+          : null;
+
+      rings.push({ idx: i, mainArc, shadowArc, scaleTick });
     }
 
-    // Iconic open Arrakis Sandworm Maw at the top-right leading end (t = 1.0)
-    const head = evalPoint(1.0);
-    const headAngle = (Math.atan2(head.ty, head.tx) * 180) / Math.PI;
-    const mawRx = head.r * 0.44;
-    const mawRy = head.r * 1.04;
-    const teethCount = 34;
-    const teeth: Array<{ x1: number; y1: number; x2: number; y2: number; major: boolean }> = [];
-    for (let i = 0; i < teethCount; i++) {
-      const a = (i / teethCount) * Math.PI * 2;
-      const major = i % 2 === 0;
-      const innerScale = major ? 0.42 : 0.62;
-      teeth.push({
-        x1: Math.cos(a) * mawRx,
-        y1: Math.sin(a) * mawRy,
-        x2: Math.cos(a) * mawRx * innerScale,
-        y2: Math.sin(a) * mawRy * innerScale,
-        major,
-      });
-    }
-
-    return {
-      upperPath,
-      lowerPath,
-      bodyFillPath,
-      dorsalRidgePath,
-      rings,
-      head,
-      headAngle,
-      mawRx,
-      mawRy,
-      teeth,
-    };
+    return { upperPath, lowerPath, bodyFillPath, dorsalRidgePath, rings };
   }, []);
 
   return (
     <div className="worm-backdrop-layer" aria-hidden="true" style={{ opacity }}>
       <svg className="worm-backdrop-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
-        {/* Solid dark tubular body silhouette so the S-coil reads cleanly */}
+        {/* Solid dark-gray tubular body silhouette */}
         <path d={geometry.bodyFillPath} fill="#1e1f22" />
 
-        {/* Subtle dorsal ridge centerline */}
+        {/* Subtle dorsal spine line */}
         <path
           d={geometry.dorsalRidgePath}
           fill="none"
           stroke="#4e5058"
-          strokeWidth="0.9"
+          strokeWidth="0.85"
           strokeDasharray="6 10"
         />
 
-        {/* Overlapping armored Shai-Hulud ring segments */}
+        {/* Evenly spaced overlapping Arrakis sandworm armored rings */}
         {geometry.rings.map((ring) => (
           <g key={ring.idx}>
-            <path
-              d={ring.shadowArc}
-              fill="none"
-              stroke="#4e5058"
-              strokeWidth="0.7"
-            />
+            <path d={ring.shadowArc} fill="none" stroke="#4e5058" strokeWidth="0.65" />
             <path
               d={ring.mainArc}
               fill="none"
               stroke={ring.idx % 3 === 0 ? "#b5bac1" : "#80848e"}
-              strokeWidth={ring.idx % 3 === 0 ? "1.35" : "0.95"}
+              strokeWidth={ring.idx % 3 === 0 ? "1.25" : "0.9"}
             />
-            {ring.hatchTicks.map((tk, j) => (
+            {ring.scaleTick && (
               <line
-                key={j}
-                x1={tk.x1.toFixed(1)}
-                y1={tk.y1.toFixed(1)}
-                x2={tk.x2.toFixed(1)}
-                y2={tk.y2.toFixed(1)}
+                x1={ring.scaleTick.x1.toFixed(1)}
+                y1={ring.scaleTick.y1.toFixed(1)}
+                x2={ring.scaleTick.x2.toFixed(1)}
+                y2={ring.scaleTick.y2.toFixed(1)}
                 stroke="#6e727c"
-                strokeWidth="0.85"
+                strokeWidth="0.8"
                 strokeLinecap="round"
               />
-            ))}
+            )}
           </g>
         ))}
 
-        {/* Crisp outer upper & lower body contours */}
-        <path d={geometry.upperPath} fill="none" stroke="#b5bac1" strokeWidth="1.6" />
-        <path d={geometry.lowerPath} fill="none" stroke="#80848e" strokeWidth="1.4" />
-
-        {/* Leading top-right Arrakis Sandworm Maw with inward crysknife teeth */}
-        <g
-          transform={`translate(${geometry.head.x.toFixed(1)}, ${geometry.head.y.toFixed(1)}) rotate(${geometry.headAngle.toFixed(1)})`}
-        >
-          <ellipse
-            cx={0}
-            cy={0}
-            rx={geometry.mawRx}
-            ry={geometry.mawRy}
-            fill="#1e1f22"
-            stroke="#dbdee1"
-            strokeWidth="1.8"
-          />
-          <ellipse
-            cx={0}
-            cy={0}
-            rx={geometry.mawRx * 0.72}
-            ry={geometry.mawRy * 0.72}
-            fill="none"
-            stroke="#5c5f66"
-            strokeWidth="0.9"
-          />
-          {geometry.teeth.map((tooth, idx) => (
-            <line
-              key={idx}
-              x1={tooth.x1.toFixed(1)}
-              y1={tooth.y1.toFixed(1)}
-              x2={tooth.x2.toFixed(1)}
-              y2={tooth.y2.toFixed(1)}
-              stroke={tooth.major ? "#dbdee1" : "#80848e"}
-              strokeWidth={tooth.major ? "1.25" : "0.85"}
-              strokeLinecap="round"
-            />
-          ))}
-          <ellipse
-            cx={0}
-            cy={0}
-            rx={geometry.mawRx * 0.3}
-            ry={geometry.mawRy * 0.3}
-            fill="#1e1f22"
-          />
-          <circle cx={0} cy={0} r={3.5} fill="#1d6fff" />
-        </g>
+        {/* Smooth outer body contours (both ends exit cleanly off-screen) */}
+        <path d={geometry.upperPath} fill="none" stroke="#b5bac1" strokeWidth="1.5" />
+        <path d={geometry.lowerPath} fill="none" stroke="#80848e" strokeWidth="1.35" />
       </svg>
     </div>
   );
