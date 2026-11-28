@@ -3,7 +3,7 @@
 An end-to-end AI systems & research project implementing a **Multi-Horizon Implicit World Model**, **Budget-Aware Additive Backtracking**, and **Uncertainty-Gated Git Worktree Tree Search** for AI coding agents trained on real multi-rollout SWE-agent trajectories.
 
 - **Repository:** [https://github.com/ConcreteSky/foresight-engine](https://github.com/ConcreteSky/foresight-engine)
-- **Live Web Lab:** [https://foresight-engine.vercel.app](https://foresight-engine.vercel.app)
+- **Live Web Lab:** [https://foresight-engine-two.vercel.app](https://foresight-engine-two.vercel.app)
 
 ---
 
