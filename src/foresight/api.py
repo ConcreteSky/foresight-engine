@@ -1,15 +1,19 @@
-"""Pure FastAPI + Pydantic backend serving compact pre-exported JSON from artifacts/.
+"""Pure FastAPI + Pydantic backend serving real artifacts AND live Foresight inference.
 
 STRICT RUNTIME CONTRACT:
 - Zero DuckDB, PyTorch, NumPy, or scikit-learn imports (< 25 MB Vercel bundle).
+- Zero exec() / eval() on user code (strictly stdlib ast.parse() only).
 - Zero hardware, OS, username, or local path metadata in any response.
-- Never fabricates or hardcodes synthetic branches or benchmark numbers.
+- Real trained 5-model PRM inference via PurePythonPRMEnsemble (artifacts/prm_weights.json).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +21,32 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from foresight.ast_graph import ASTCallGraph
+from foresight.config import BacktrackConfig, GatingConfig
+from foresight.features import (
+    compute_issue_symbol_cosine,
+    compute_traceback_repeat_sim,
+    split_source_and_test_diff,
+)
+from foresight.pure_prm import PurePythonPRMEnsemble
+from foresight.tree_search import (
+    ForesightTreeController,
+    SearchNode,
+    evaluate_pre_commit_gate,
+    format_backtrack_summary,
+)
+
+_MAX_FILES = 20
+_MAX_PAYLOAD_BYTES = 200 * 1024  # 200 KB hard safety cap
+_GITHUB_PR_RE = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)/?$"
+)
+
 
 def _resolve_artifacts_dir() -> Path:
     env_dir = os.environ.get("FORESIGHT_ARTIFACTS_DIR")
     if env_dir:
         return Path(env_dir)
-    # Locate repo-root artifacts/ relative to src/foresight/api.py
     candidate = Path(__file__).resolve().parents[2] / "artifacts"
     if candidate.exists():
         return candidate
@@ -39,14 +63,133 @@ def _load_json_artifact(filename: str) -> dict[str, Any] | None:
         return None
 
 
+_PRM_CACHE: dict[str, Any] = {"path": None, "bundle": None}
+
+
+def _get_prm_bundle() -> dict[str, PurePythonPRMEnsemble]:
+    weights_path = _resolve_artifacts_dir() / "prm_weights.json"
+    if not weights_path.exists():
+        raise HTTPException(
+            status_code=503,
+            detail="Trained PRM weights (artifacts/prm_weights.json) are not exported.",
+        )
+    resolved = str(weights_path.resolve())
+    if _PRM_CACHE["path"] != resolved or _PRM_CACHE["bundle"] is None:
+        _PRM_CACHE["path"] = resolved
+        _PRM_CACHE["bundle"] = PurePythonPRMEnsemble.load_bundle(weights_path)
+    return _PRM_CACHE["bundle"]
+
+
+def _apply_unified_diff_to_files(
+    repo_files: dict[str, str], unified_diff: str
+) -> dict[str, str]:
+    """Best-effort pure-Python unified diff applier for live AST evaluation."""
+    if not unified_diff.strip():
+        return {}
+
+    per_file_added: dict[str, list[str]] = {}
+    per_file_removed: dict[str, list[str]] = {}
+    current_file: str | None = None
+
+    for line in unified_diff.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:].strip().replace("\\", "/").lstrip("./")
+            per_file_added.setdefault(current_file, [])
+            per_file_removed.setdefault(current_file, [])
+            continue
+        if current_file is None or line.startswith(("diff --git", "--- ", "+++ ", "@@")):
+            continue
+        if line.startswith("+"):
+            per_file_added[current_file].append(line[1:])
+        elif line.startswith("-"):
+            per_file_removed[current_file].append(line[1:])
+
+    updated: dict[str, str] = {}
+    for rel, added_lines in per_file_added.items():
+        if not rel.endswith(".py"):
+            continue
+        base = repo_files.get(rel)
+        removed = per_file_removed.get(rel, [])
+        if base is None:
+            updated[rel] = "\n".join(added_lines) + "\n"
+        elif removed:
+            base_lines = base.splitlines()
+            # Replace first contiguous/matching removed lines with added lines
+            rem_set = list(removed)
+            new_lines: list[str] = []
+            inserted = False
+            for bl in base_lines:
+                if rem_set and bl == rem_set[0]:
+                    rem_set.pop(0)
+                    if not inserted:
+                        new_lines.extend(added_lines)
+                        inserted = True
+                else:
+                    new_lines.append(bl)
+            if not inserted:
+                new_lines.extend(added_lines)
+            updated[rel] = "\n".join(new_lines) + "\n"
+        elif added_lines:
+            updated[rel] = base.rstrip("\n") + "\n" + "\n".join(added_lines) + "\n"
+    return updated
+
+
+def _validate_payload_limits(
+    repo_files: dict[str, str],
+    updated_files: dict[str, str | None],
+    proposed_diff: str,
+    issue_description: str,
+) -> None:
+    if len(repo_files) > _MAX_FILES or len(updated_files) > _MAX_FILES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Payload exceeds maximum file count ({_MAX_FILES} files).",
+        )
+    total_bytes = (
+        len(proposed_diff.encode("utf-8"))
+        + len(issue_description.encode("utf-8"))
+        + sum(len(k.encode("utf-8")) + len(v.encode("utf-8")) for k, v in repo_files.items())
+        + sum(
+            len(k.encode("utf-8")) + len((v or "").encode("utf-8"))
+            for k, v in updated_files.items()
+        )
+    )
+    if total_bytes > _MAX_PAYLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Payload exceeds maximum allowed size ({_MAX_PAYLOAD_BYTES // 1024} KB).",
+        )
+
+
+def _extract_caller_edges(
+    graph: ASTCallGraph,
+    modified_paths: set[str],
+    touched_symbols: tuple[str, ...],
+) -> list[dict[str, str]]:
+    edges: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for sym in touched_symbols:
+        for caller in sorted(graph.symbol_callers.get(sym, ())):
+            if caller in modified_paths:
+                continue
+            for mod_file in sorted(modified_paths):
+                key = (caller, mod_file, sym)
+                if key not in seen:
+                    seen.add(key)
+                    edges.append({"caller_file": caller, "target_file": mod_file, "symbol": sym})
+    return edges[:60]
+
+
+# --- Pydantic Models ---
+
+
 class HealthResponse(BaseModel):
     status: str = "ok"
     service: str = "foresight-engine-api"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     artifacts_ready: bool
-    data_tier: str = Field(
-        description="Either 'production', 'local_smoke', or 'not_exported'."
-    )
+    prm_ready: bool = False
+    data_tier: str = Field(description="Either 'production', 'local_smoke', or 'not_exported'.")
 
 
 class TreeNodePayload(BaseModel):
@@ -89,16 +232,91 @@ class TrajectoriesListResponse(BaseModel):
     trajectories: list[TrajectoryTreePayload]
 
 
+class PriorStateInput(BaseModel):
+    step_idx: int = Field(default=3, ge=0, le=100)
+    total_steps: int = Field(default=15, ge=1, le=200)
+    tokens_rem_frac: float = Field(default=0.75, ge=0.0, le=1.0)
+    prev_exit_code: int = Field(default=0)
+    prev_test_pass_rate: float = Field(default=0.8, ge=0.0, le=1.0)
+    prev_tests_ran: int = Field(default=1, ge=0, le=1)
+    prog_score: float = Field(default=1.0, ge=0.0, le=3.0)
+    thrash_ratio_prev: float = Field(default=0.0, ge=0.0, le=1.0)
+    prev_v_post: float = Field(default=0.32)
+
+
+class GatingInput(BaseModel):
+    delta_veto: float = Field(default=0.1032, ge=0.0, le=1.0)
+    sigma_fork: float = Field(default=0.0253, ge=0.0, le=0.5)
+    token_budget: float = Field(default=30000.0, ge=0.0, le=200000.0)
+    c_fork: float = Field(default=2500.0, ge=0.0, le=50000.0)
+
+
+class EvaluateRequest(BaseModel):
+    issue_description: str = Field(default="")
+    repo_files: dict[str, str] = Field(default_factory=dict)
+    proposed_diff: str = Field(default="")
+    updated_files: dict[str, str | None] = Field(default_factory=dict)
+    prior_state: PriorStateInput = Field(default_factory=PriorStateInput)
+    gating_cfg: GatingInput = Field(default_factory=GatingInput)
+
+
+class EvaluateResponse(BaseModel):
+    model_source: str
+    decision: str
+    advantage: float
+    p_pass: float
+    p_reg: float
+    q_hygiene: float
+    c_rem: float
+    value_pre: float
+    sigma: float
+    member_values: list[float]
+    blast_radius: int
+    ast_parse_ok: int
+    cyclomatic_delta: int
+    source_diff_lines: int
+    test_diff_lines: int
+    unrelated_file_scatter: float
+    issue_symbol_cosine: float
+    touched_symbols: list[str]
+    impacted_files: list[str]
+    modified_files: list[str]
+    caller_edges: list[dict[str, str]]
+    rationale: str
+    backtrack_preview: str | None = None
+
+
+class SimulatedStepInput(BaseModel):
+    action_summary: str
+    proposed_diff: str = ""
+    updated_files: dict[str, str | None] = Field(default_factory=dict)
+    post_exit_code: int = 0
+    delta_tests_passed: int = 0
+    delta_tests_failed: int = 0
+    post_stderr: str = ""
+
+
+class SimulateStepsRequest(BaseModel):
+    issue_description: str = ""
+    repo_files: dict[str, str] = Field(default_factory=dict)
+    steps: list[SimulatedStepInput] = Field(default_factory=list, max_length=15)
+    gating_cfg: GatingInput = Field(default_factory=GatingInput)
+
+
+class FetchPRDiffRequest(BaseModel):
+    pr_url: str
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Execution-Grounded Foresight Engine API",
-        version="0.1.0",
-        description="Read-only API serving verified multi-rollout Foresight trees, replays, and LORO benchmarks.",
+        version="0.2.0",
+        description="Live pure-Python PRM + AST call-graph evaluation API and verified SWE-agent artifacts.",
     )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
 
@@ -106,15 +324,15 @@ def create_app() -> FastAPI:
     def health() -> HealthResponse:
         bench = _load_json_artifact("benchmarks.json")
         traj = _load_json_artifact("trajectories.json")
+        prm_exists = (_resolve_artifacts_dir() / "prm_weights.json").exists()
         ready = bench is not None and traj is not None
-        tier = "not_exported"
-        if bench is not None:
-            tier = str(bench.get("data_tier", "local_smoke"))
+        tier = str(bench.get("data_tier", "local_smoke")) if bench is not None else "not_exported"
         return HealthResponse(
             status="ok",
             service="foresight-engine-api",
-            version="0.1.0",
+            version="0.2.0",
             artifacts_ready=ready,
+            prm_ready=prm_exists,
             data_tier=tier,
         )
 
@@ -156,6 +374,311 @@ def create_app() -> FastAPI:
                 "message": "Run export_web_artifacts.py after training and Exp 0B evaluation.",
             }
         return data
+
+    @app.post("/api/evaluate", response_model=EvaluateResponse)
+    def evaluate_edit(req: EvaluateRequest) -> EvaluateResponse:
+        _validate_payload_limits(
+            req.repo_files, req.updated_files, req.proposed_diff, req.issue_description
+        )
+        bundle = _get_prm_bundle()
+        m_pre = bundle["pre"]
+
+        graph = ASTCallGraph.from_sources(req.repo_files)
+        effective_updates: dict[str, str | None] = dict(req.updated_files)
+        if not effective_updates and req.proposed_diff.strip():
+            effective_updates.update(
+                _apply_unified_diff_to_files(req.repo_files, req.proposed_diff)
+            )
+
+        blast = graph.update_files(effective_updates)
+        diff_metrics = split_source_and_test_diff(req.proposed_diff)
+
+        # If user passed updated_files without unified diff text, estimate diff lines cleanly
+        src_lines = diff_metrics.source_diff_lines
+        test_lines = diff_metrics.test_diff_lines
+        if src_lines == 0 and test_lines == 0 and effective_updates:
+            for rel, new_src in effective_updates.items():
+                old_src = req.repo_files.get(rel, "")
+                delta = abs(len((new_src or "").splitlines()) - len(old_src.splitlines())) + 2
+                if "test" in rel.lower():
+                    test_lines += delta
+                else:
+                    src_lines += delta
+
+        issue_cos = compute_issue_symbol_cosine(
+            req.issue_description,
+            req.proposed_diff or "\n".join(v or "" for v in effective_updates.values()),
+            blast.touched_symbols,
+        )
+
+        ps = req.prior_state
+        rec = {
+            "step_frac": round(ps.step_idx / float(max(1, ps.total_steps)), 4),
+            "tokens_rem_frac": ps.tokens_rem_frac,
+            "prev_exit_code": ps.prev_exit_code,
+            "prev_test_pass_rate": ps.prev_test_pass_rate,
+            "prev_tests_ran": ps.prev_tests_ran,
+            "prog_score": ps.prog_score,
+            "thrash_ratio_prev": ps.thrash_ratio_prev,
+            "source_diff_lines": src_lines,
+            "test_diff_lines": test_lines,
+            "ast_parse_ok": blast.ast_parse_ok,
+            "call_graph_fan_in": blast.call_graph_fan_in,
+            "cyclomatic_delta": blast.cyclomatic_delta,
+            "ruff_new_errors": blast.syntax_error_count,
+            "unrelated_file_scatter": diff_metrics.unrelated_file_scatter,
+            "issue_symbol_cosine": issue_cos,
+        }
+        pred = m_pre.predict_one(rec)
+
+        gcfg = GatingConfig(
+            delta_veto=req.gating_cfg.delta_veto,
+            sigma_fork=req.gating_cfg.sigma_fork,
+            c_fork=req.gating_cfg.c_fork,
+        )
+        gate = evaluate_pre_commit_gate(
+            v_pre=pred.value,
+            v_post_prev=ps.prev_v_post,
+            sigma=pred.sigma,
+            budget_rem=req.gating_cfg.token_budget,
+            cfg=gcfg,
+        )
+
+        modified_paths = {
+            k.replace("\\", "/").lstrip("./") for k in effective_updates.keys()
+        } | set(diff_metrics.source_files)
+        caller_edges = _extract_caller_edges(graph, modified_paths, blast.touched_symbols)
+
+        bt_preview: str | None = None
+        if gate.action == "VETO":
+            bt_preview = format_backtrack_summary(
+                aborted_step=ps.step_idx,
+                target_step=max(0, ps.step_idx - 1),
+                aborted_edit=", ".join(sorted(modified_paths)) or "proposed diff",
+                failure_trace=(
+                    "SyntaxError detected by ast.parse()"
+                    if blast.ast_parse_ok == 0
+                    else f"Pre-commit value drop dV={gate.advantage:+.3f} (p_reg={pred.p_reg:.1%})"
+                ),
+                blast_radius=blast.call_graph_fan_in,
+            )
+
+        return EvaluateResponse(
+            model_source="trained_5model_prm",
+            decision=gate.action,
+            advantage=gate.advantage,
+            p_pass=pred.p_pass,
+            p_reg=pred.p_reg,
+            q_hygiene=pred.q_hygiene,
+            c_rem=pred.c_rem,
+            value_pre=pred.value,
+            sigma=pred.sigma,
+            member_values=list(pred.member_values),
+            blast_radius=blast.call_graph_fan_in,
+            ast_parse_ok=blast.ast_parse_ok,
+            cyclomatic_delta=blast.cyclomatic_delta,
+            source_diff_lines=src_lines,
+            test_diff_lines=test_lines,
+            unrelated_file_scatter=diff_metrics.unrelated_file_scatter,
+            issue_symbol_cosine=issue_cos,
+            touched_symbols=list(blast.touched_symbols),
+            impacted_files=list(blast.impacted_files),
+            modified_files=sorted(modified_paths),
+            caller_edges=caller_edges,
+            rationale=gate.reason,
+            backtrack_preview=bt_preview,
+        )
+
+    @app.post("/api/simulate-step")
+    def simulate_steps(req: SimulateStepsRequest) -> dict[str, Any]:
+        _validate_payload_limits(req.repo_files, {}, "", req.issue_description)
+        bundle = _get_prm_bundle()
+        m_pre = bundle["pre"]
+        m_post = bundle.get("post", m_pre)
+
+        gcfg = GatingConfig(
+            delta_veto=req.gating_cfg.delta_veto,
+            sigma_fork=req.gating_cfg.sigma_fork,
+            c_fork=req.gating_cfg.c_fork,
+        )
+        ctrl = ForesightTreeController(
+            gating_cfg=gcfg,
+            backtrack_cfg=BacktrackConfig(),
+            token_budget=req.gating_cfg.token_budget,
+        )
+        graph = ASTCallGraph.from_sources(req.repo_files)
+        s0 = SearchNode(
+            node_id="s0",
+            step_idx=0,
+            parent_id=None,
+            v_post=0.35,
+            v_pre=0.35,
+            p_pass=0.35,
+            p_reg=0.10,
+            q_hygiene=0.90,
+            c_rem=2400.0,
+            sigma=0.015,
+            prog_score=0.0,
+            action_summary="Base repository checkpoint",
+        )
+        ctrl.add_node(s0)
+
+        events: list[dict[str, Any]] = []
+        prev_stderr = ""
+        prev_exit = 0
+
+        for idx, step in enumerate(req.steps, start=1):
+            updates = dict(step.updated_files) or _apply_unified_diff_to_files(
+                req.repo_files, step.proposed_diff
+            )
+            blast = graph.clone().update_files(updates)
+            diff_m = split_source_and_test_diff(step.proposed_diff)
+            pre_rec = {
+                "step_frac": round(idx / float(max(1, len(req.steps))), 4),
+                "tokens_rem_frac": round(max(0.0, ctrl.budget_rem / max(1.0, req.gating_cfg.token_budget)), 4),
+                "prev_exit_code": prev_exit,
+                "prev_test_pass_rate": 0.8 if prev_exit == 0 else 0.1,
+                "prev_tests_ran": 1 if idx > 1 else 0,
+                "prog_score": 1.0 if diff_m.source_files else 0.0,
+                "thrash_ratio_prev": 0.0,
+                "source_diff_lines": diff_m.source_diff_lines,
+                "test_diff_lines": diff_m.test_diff_lines,
+                "ast_parse_ok": blast.ast_parse_ok,
+                "call_graph_fan_in": blast.call_graph_fan_in,
+                "cyclomatic_delta": blast.cyclomatic_delta,
+                "ruff_new_errors": blast.syntax_error_count,
+                "unrelated_file_scatter": diff_m.unrelated_file_scatter,
+                "issue_symbol_cosine": compute_issue_symbol_cosine(
+                    req.issue_description, step.proposed_diff, blast.touched_symbols
+                ),
+            }
+            pre_pred = m_pre.predict_one(pre_rec)
+            active = ctrl.nodes[ctrl.active_node_id or "s0"]
+            gate = ctrl.gate_proposed_action(
+                v_pre=pre_pred.value, v_post_prev=active.v_post, sigma=pre_pred.sigma
+            )
+
+            if gate.action == "VETO":
+                events.append(
+                    {
+                        "step_idx": idx,
+                        "action_summary": step.action_summary,
+                        "gate_action": "VETO",
+                        "backtracked_to": None,
+                        "v_pre": pre_pred.value,
+                        "v_post": None,
+                        "sigma": pre_pred.sigma,
+                        "blast_radius": blast.call_graph_fan_in,
+                        "summary": gate.reason,
+                    }
+                )
+                continue
+
+            graph.update_files(updates)
+            ctrl.budget_rem = max(0.0, ctrl.budget_rem - 1400.0)
+            post_rec = {
+                **pre_rec,
+                "post_exit_code": step.post_exit_code,
+                "delta_tests_passed": step.delta_tests_passed,
+                "delta_tests_failed": step.delta_tests_failed,
+                "traceback_repeat_sim": compute_traceback_repeat_sim(prev_stderr, step.post_stderr),
+            }
+            post_pred = m_post.predict_one(post_rec)
+            node = SearchNode(
+                node_id=f"s{idx}",
+                step_idx=idx,
+                parent_id=active.node_id,
+                v_post=post_pred.value,
+                v_pre=pre_pred.value,
+                p_pass=post_pred.p_pass,
+                p_reg=post_pred.p_reg,
+                q_hygiene=post_pred.q_hygiene,
+                c_rem=post_pred.c_rem,
+                sigma=pre_pred.sigma,
+                prog_score=float(pre_rec["prog_score"]),
+                action_summary=step.action_summary,
+                blast_radius=blast.call_graph_fan_in,
+            )
+            ctrl.add_node(node)
+            bt = ctrl.maybe_backtrack(node)
+
+            bt_summary = None
+            if bt.should_backtrack and bt.target_step_idx is not None:
+                bt_summary = format_backtrack_summary(
+                    aborted_step=idx,
+                    target_step=bt.target_step_idx,
+                    aborted_edit=step.action_summary,
+                    failure_trace=step.post_stderr or f"exit_code={step.post_exit_code}",
+                    blast_radius=blast.call_graph_fan_in,
+                )
+
+            events.append(
+                {
+                    "step_idx": idx,
+                    "action_summary": step.action_summary,
+                    "gate_action": gate.action,
+                    "backtracked_to": bt.target_step_idx if bt.should_backtrack else None,
+                    "v_pre": pre_pred.value,
+                    "v_post": post_pred.value,
+                    "sigma": pre_pred.sigma,
+                    "blast_radius": blast.call_graph_fan_in,
+                    "summary": bt_summary or gate.reason,
+                }
+            )
+            prev_stderr = step.post_stderr
+            prev_exit = step.post_exit_code
+
+        return {
+            "model_source": "trained_5model_prm",
+            "budget_remaining": round(ctrl.budget_rem, 1),
+            "total_vetoes": ctrl.total_vetoes,
+            "total_forks": ctrl.total_forks,
+            "total_backtracks": ctrl.total_backtracks,
+            "events": events,
+        }
+
+    @app.post("/api/fetch-pr-diff")
+    def fetch_pr_diff(req: FetchPRDiffRequest) -> dict[str, Any]:
+        url = req.pr_url.strip()
+        m = _GITHUB_PR_RE.match(url)
+        if not m:
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a valid public GitHub PR URL: https://github.com/<owner>/<repo>/pull/<number>",
+            )
+        owner, repo, pr_num = m.group(1), m.group(2), m.group(3)
+        diff_url = f"https://github.com/{owner}/{repo}/pull/{pr_num}.diff"
+        http_req = urllib.request.Request(
+            diff_url,
+            headers={"User-Agent": "foresight-engine-web/0.2", "Accept": "text/plain"},
+        )
+        try:
+            with urllib.request.urlopen(http_req, timeout=5.0) as resp:
+                raw = resp.read(_MAX_PAYLOAD_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"GitHub returned HTTP {exc.code} (PR may be private, missing, or rate-limited).",
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=504,
+                detail="Timed out or could not reach GitHub for this PR diff.",
+            ) from exc
+
+        truncated = len(raw) > _MAX_PAYLOAD_BYTES
+        diff_text = raw[:_MAX_PAYLOAD_BYTES].decode("utf-8", errors="ignore")
+        metrics = split_source_and_test_diff(diff_text)
+        return {
+            "repo": f"{owner}/{repo}",
+            "pr_number": int(pr_num),
+            "truncated": truncated,
+            "source_files": list(metrics.source_files),
+            "test_files": list(metrics.test_files),
+            "source_diff_lines": metrics.source_diff_lines,
+            "test_diff_lines": metrics.test_diff_lines,
+            "diff": diff_text,
+        }
 
     return app
 

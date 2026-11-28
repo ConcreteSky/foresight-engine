@@ -10,13 +10,15 @@ import {
 } from "./api/client";
 import { BenchmarkPanel } from "./components/BenchmarkPanel";
 import { ForesightHorizon } from "./components/ForesightHorizon";
+import { LiveSandbox } from "./components/LiveSandbox";
 import { NodeInspector } from "./components/NodeInspector";
 import { ReplayComparison } from "./components/ReplayComparison";
 
-type ActiveTab = "horizon" | "replay" | "benchmarks";
+type ActiveTab = "sandbox" | "explorer" | "benchmarks";
 
 export default function App() {
-  const [tab, setTab] = useState<ActiveTab>("horizon");
+  const [tab, setTab] = useState<ActiveTab>("sandbox");
+  const [showHero, setShowHero] = useState(true);
   const [trajectories, setTrajectories] = useState<TrajectoryTree[]>([]);
   const [replays, setReplays] = useState<ReplayEntry[]>([]);
   const [benchmarks, setBenchmarks] = useState<BenchmarksResponse | null>(null);
@@ -66,24 +68,24 @@ export default function App() {
     <div className="app-shell">
       <header className="top-bar">
         <div>
-          <h1 className="brand-title">Execution-Grounded Foresight Horizon</h1>
+          <h1 className="brand-title">Execution-Grounded Foresight Engine</h1>
           <p className="brand-sub">
-            Multi-Horizon Implicit World Model · Additive Budget-Aware Backtracking · Uncertainty-Gated Worktrees
+            Live Python AST Call-Graph Blast Radius · Trained 5-Model PRM · Additive Budget-Aware Backtracking
           </p>
         </div>
 
         <nav className="tab-nav" aria-label="Primary views">
           <button
-            className={`tab-btn ${tab === "horizon" ? "active" : ""}`}
-            onClick={() => setTab("horizon")}
+            className={`tab-btn ${tab === "sandbox" ? "active" : ""}`}
+            onClick={() => setTab("sandbox")}
           >
-            1. Foresight Horizon
+            1. Live Foresight Sandbox
           </button>
           <button
-            className={`tab-btn ${tab === "replay" ? "active" : ""}`}
-            onClick={() => setTab("replay")}
+            className={`tab-btn ${tab === "explorer" ? "active" : ""}`}
+            onClick={() => setTab("explorer")}
           >
-            2. Unsteered vs. Foresight
+            2. SWE-Agent Explorer
           </button>
           <button
             className={`tab-btn ${tab === "benchmarks" ? "active" : ""}`}
@@ -94,16 +96,46 @@ export default function App() {
         </nav>
       </header>
 
-      {loading && <div className="card">Loading real multi-rollout artifacts…</div>}
-      {error && (
-        <div className="card" style={{ borderColor: "var(--red)" }}>
-          {error}
-        </div>
+      {showHero && (
+        <section className="hero-banner">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+            <div>
+              <p style={{ margin: 0, fontSize: "0.9rem" }}>
+                Evaluates proposed coding-agent edits <strong>before execution</strong> using live Python AST
+                call-graph blast radius and a calibrated 5-model Process Reward Model—vetoing risky edits,
+                backtracking when viability collapses, and forking only on uncertainty blind spots.
+              </p>
+              <div className="hero-steps mono">
+                <span>1. Pick or paste Python code &amp; diff</span>
+                <span>→</span>
+                <span>2. Adjust δ_veto / σ_fork thresholds</span>
+                <span>→</span>
+                <span>3. Watch Foresight VETO / FORK / COMMIT live</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="tab-btn"
+              style={{ padding: "4px 10px", fontSize: "0.75rem" }}
+              onClick={() => setShowHero(false)}
+            >
+              Hide
+            </button>
+          </div>
+        </section>
       )}
 
-      {!loading && !error && tab === "horizon" && (
+      {tab === "sandbox" && <LiveSandbox />}
+
+      {tab === "explorer" && (
         <div>
-          {currentTree ? (
+          {loading && <div className="card">Loading real multi-rollout SWE-agent trajectories…</div>}
+          {error && (
+            <div className="card" style={{ borderColor: "var(--red)" }}>
+              {error}
+            </div>
+          )}
+          {!loading && !error && currentTree && (
             <>
               <div className="controls-row">
                 <label htmlFor="issue-select" style={{ fontSize: "0.875rem", color: "var(--muted)" }}>
@@ -143,17 +175,52 @@ export default function App() {
                 />
                 <NodeInspector node={selectedNode} />
               </div>
+
+              <div style={{ marginTop: 20 }}>
+                <h3 style={{ margin: "0 0 12px", fontSize: "1rem" }}>
+                  Side-by-Side Unsteered vs. Foresight-Steered Replay
+                </h3>
+                <ReplayComparison replays={replays} />
+              </div>
             </>
-          ) : (
-            <div className="card">
-              No exported trajectories found. Run <code>scripts/export_web_artifacts.py</code>.
-            </div>
           )}
         </div>
       )}
 
-      {!loading && !error && tab === "replay" && <ReplayComparison replays={replays} />}
-      {!loading && !error && tab === "benchmarks" && <BenchmarkPanel benchmarks={benchmarks} />}
+      {tab === "benchmarks" && (
+        <div>
+          <BenchmarkPanel benchmarks={benchmarks} />
+          <div className="card" style={{ marginTop: 16, fontSize: "0.85rem", color: "var(--muted)" }}>
+            <strong>Full Reproducibility &amp; Workshop Paper:</strong>{" "}
+            <a
+              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/TECHNICAL_REPORT.md"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: "var(--gold)" }}
+            >
+              docs/TECHNICAL_REPORT.md
+            </a>{" "}
+            ·{" "}
+            <a
+              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/ERROR_ANALYSIS.md"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: "var(--gold)" }}
+            >
+              docs/ERROR_ANALYSIS.md
+            </a>{" "}
+            ·{" "}
+            <a
+              href="https://github.com/ConcreteSky/foresight-engine"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: "var(--gold)" }}
+            >
+              GitHub Repository
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

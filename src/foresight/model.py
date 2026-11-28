@@ -246,6 +246,75 @@ class TabularPRMEnsemble:
         return obj
 
 
+def _serialize_hgb_estimator(est: Any) -> dict[str, Any]:
+    """Serialize a fitted HistGradientBoosting estimator (or constant fallback) to compact JSON."""
+    if isinstance(est, _ConstantBinaryModel):
+        return {"type": "constant", "prob": round(float(est.prob), 6)}
+
+    baseline = float(np.asarray(est._baseline_prediction).reshape(-1)[0])
+    trees: list[list[list[Any]]] = []
+    for iter_predictors in est._predictors:
+        predictor = iter_predictors[0]
+        serialized_nodes: list[list[Any]] = []
+        for node in predictor.nodes:
+            if bool(node["is_leaf"]):
+                serialized_nodes.append([round(float(node["value"]), 6)])
+            else:
+                serialized_nodes.append(
+                    [
+                        int(node["feature_idx"]),
+                        round(float(node["num_threshold"]), 6),
+                        int(node["left"]),
+                        int(node["right"]),
+                        1 if bool(node["missing_go_to_left"]) else 0,
+                    ]
+                )
+        trees.append(serialized_nodes)
+    return {"type": "hgb", "baseline": round(baseline, 6), "trees": trees}
+
+
+def export_tabular_ensemble_json(
+    *,
+    pre_model: TabularPRMEnsemble,
+    post_model: TabularPRMEnsemble | None = None,
+    out_path: Path,
+    include_aux: bool = False,
+) -> Path:
+    """Export trained 5-model HistGradientBoosting PRM(s) to compact pure-Python JSON."""
+
+    def _pack_ensemble(model: TabularPRMEnsemble) -> dict[str, Any]:
+        if not model.members_:
+            raise RuntimeError("Cannot export unfitted TabularPRMEnsemble.")
+        members_out: list[dict[str, Any]] = []
+        for m in model.members_:
+            packed: dict[str, Any] = {
+                "pass": _serialize_hgb_estimator(m["pass"]),
+                "reg": _serialize_hgb_estimator(m["reg"]),
+                "hygiene": _serialize_hgb_estimator(m["hygiene"]),
+                "rem_tokens": _serialize_hgb_estimator(m["rem_tokens"]),
+            }
+            if include_aux and "delta_tests" in m:
+                packed["delta_tests"] = _serialize_hgb_estimator(m["delta_tests"])
+                packed["delta_thrash"] = _serialize_hgb_estimator(m["delta_thrash"])
+            members_out.append(packed)
+        return {
+            "mode": model.mode,
+            "feature_names": list(model.feature_names_),
+            "w_reg": model.config.w_reg,
+            "w_q": model.config.w_q,
+            "n_ensemble": len(members_out),
+            "members": members_out,
+        }
+
+    payload: dict[str, Any] = {"format_version": 1, "pre": _pack_ensemble(pre_model)}
+    if post_model is not None:
+        payload["post"] = _pack_ensemble(post_model)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    return out_path
+
+
 class NeuralPRMEnsemble:
     """Tier 2: 5-Model PyTorch Multi-Head PRM Ensemble with Auxiliary Dynamics head.
 

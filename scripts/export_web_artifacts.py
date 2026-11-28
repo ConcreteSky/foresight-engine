@@ -25,7 +25,7 @@ if str(_ROOT / "src") not in sys.path:
 
 from foresight.calibration import run_loro_calibration  # noqa: E402
 from foresight.config import GatingConfig, ModelConfig  # noqa: E402
-from foresight.model import TabularPRMEnsemble  # noqa: E402
+from foresight.model import TabularPRMEnsemble, export_tabular_ensemble_json  # noqa: E402
 from foresight.store import TrajectoryStore  # noqa: E402
 from foresight.tree_search import evaluate_pre_commit_gate  # noqa: E402
 
@@ -283,6 +283,25 @@ def export_artifacts(
     (artifacts_dir / "benchmarks.json").write_text(
         json.dumps(benchmarks_payload, indent=2), encoding="utf-8"
     )
+
+    # Export trained 5-model TabularPRMEnsemble (M_pre & M_post) for pure-Python Vercel inference
+    ckpt_dir = training_report_path.parent
+    pre_pkl = ckpt_dir / "tabular_m_pre.pkl"
+    post_pkl = ckpt_dir / "tabular_m_post.pkl"
+    if pre_pkl.exists():
+        m_pre_full = TabularPRMEnsemble.load(pre_pkl)
+    else:
+        m_pre_full = TabularPRMEnsemble(mode="pre", config=cfg).fit(records)
+    if post_pkl.exists():
+        m_post_full = TabularPRMEnsemble.load(post_pkl)
+    else:
+        m_post_full = TabularPRMEnsemble(mode="post", config=cfg).fit(records)
+    export_tabular_ensemble_json(
+        pre_model=m_pre_full,
+        post_model=m_post_full,
+        out_path=artifacts_dir / "prm_weights.json",
+    )
+
     return {
         "data_tier": data_tier,
         "exported_trees": len(exported_trees),

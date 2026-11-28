@@ -2,8 +2,34 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 
+const MOCK_EVAL = {
+  model_source: "trained_5model_prm",
+  decision: "COMMIT",
+  advantage: 0.06,
+  p_pass: 0.74,
+  p_reg: 0.05,
+  q_hygiene: 0.91,
+  c_rem: 4200,
+  value_pre: 0.30,
+  sigma: 0.012,
+  member_values: [0.29, 0.31, 0.30, 0.28, 0.32],
+  blast_radius: 1,
+  ast_parse_ok: 1,
+  cyclomatic_delta: 1,
+  source_diff_lines: 2,
+  test_diff_lines: 3,
+  unrelated_file_scatter: 0.0,
+  issue_symbol_cosine: 0.62,
+  touched_symbols: ["safe_div"],
+  impacted_files: ["pkg/metrics.py"],
+  modified_files: ["pkg/math_ops.py"],
+  caller_edges: [{ caller_file: "pkg/metrics.py", target_file: "pkg/math_ops.py", symbol: "safe_div" }],
+  rationale: "Viable edit (dV=+0.060, sigma=0.012); committing directly.",
+  backtrack_preview: null,
+};
+
 const MOCK_TRAJECTORIES = {
-  data_tier: "local_smoke",
+  data_tier: "production",
   count: 1,
   trajectories: [
     {
@@ -37,35 +63,13 @@ const MOCK_TRAJECTORIES = {
           ground_truth_resolved: true,
           diff_excerpt: "+if value is None: return qs",
         },
-        {
-          node_id: "r2__s0",
-          rollout_id: "r2",
-          step_idx: 0,
-          parent_id: null,
-          branch_type: "cutoff_trap",
-          action_summary: "Rewrite entire query compiler",
-          p_pass: 0.18,
-          p_reg: 0.68,
-          q_hygiene: 0.25,
-          value_pre: -0.2,
-          value_post: -0.3,
-          sigma: 0.05,
-          call_graph_fan_in: 22,
-          source_diff_lines: 210,
-          test_diff_lines: 0,
-          ast_parse_ok: 1,
-          ruff_new_errors: 3,
-          gate_action: "VETO",
-          ground_truth_resolved: false,
-          diff_excerpt: "+# massive rewrite",
-        },
       ],
     },
   ],
 };
 
 const MOCK_REPLAYS = {
-  data_tier: "local_smoke",
+  data_tier: "production",
   count: 1,
   replays: [
     {
@@ -86,62 +90,53 @@ const MOCK_REPLAYS = {
 };
 
 const MOCK_BENCHMARKS = {
-  data_tier: "local_smoke",
+  data_tier: "production",
   compute_env: "local_cpu",
   source_dataset: "nebius/SWE-agent-trajectories",
   dataset_stats: {
-    num_issues: 6,
-    num_trajectories: 18,
-    num_step_records: 120,
-    num_repos: 3,
-    repos: ["django/django", "sympy/sympy", "pytest-dev/pytest"],
+    num_issues: 350,
+    num_trajectories: 2027,
+    num_step_records: 43943,
+    num_repos: 250,
+    repos: ["django/django"],
   },
   loro_calibration: {
-    overall_auroc: 0.76,
-    per_repo_auroc: { "django/django": 0.78 },
-    delta_veto: 0.09,
-    sigma_fork: 0.11,
-    veto_precision: 0.81,
-    fork_rate: 0.12,
+    overall_auroc: 0.7378,
+    per_repo_auroc: { "fold_1": 0.8515 },
+    delta_veto: 0.1032,
+    sigma_fork: 0.0253,
+    veto_precision: 1.0,
+    fork_rate: 0.1499,
     risk_coverage_curve: [
-      { coverage: 0.5, selective_risk: 0.14, max_sigma: 0.06 },
-      { coverage: 1.0, selective_risk: 0.24, max_sigma: 0.15 },
+      { coverage: 0.5, selective_risk: 0.0216, max_sigma: 0.0087 },
+      { coverage: 1.0, selective_risk: 0.0676, max_sigma: 0.2838 },
     ],
   },
   four_way_benchmark: {
-    strong_heuristic: {
-      policy: "strong_heuristic",
-      num_issues: 6,
-      clean_pass_rate: 0.5,
-      raw_pass_rate: 0.5,
-      regression_rate: 0.17,
-      mean_tokens_used: 18000,
-      mean_steps: 10,
-      total_vetoes: 2,
-      total_forks: 0,
-      total_backtracks: 1,
-    },
     foresight_tree_search: {
       policy: "foresight_tree_search",
-      num_issues: 6,
-      clean_pass_rate: 0.67,
-      raw_pass_rate: 0.67,
-      regression_rate: 0.0,
-      mean_tokens_used: 14500,
-      mean_steps: 8,
-      total_vetoes: 3,
-      total_forks: 1,
-      total_backtracks: 1,
+      num_issues: 350,
+      clean_pass_rate: 0.1286,
+      raw_pass_rate: 0.1286,
+      regression_rate: 0.0314,
+      mean_tokens_used: 36954,
+      mean_steps: 19.14,
+      total_vetoes: 577,
+      total_forks: 552,
+      total_backtracks: 448,
     },
   },
   token_budget: 40000,
 };
 
-describe("Foresight Horizon Web Lab", () => {
+describe("Interactive Foresight Engine Product UI", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
+        if (url.includes("/api/evaluate")) {
+          return { ok: true, json: async () => MOCK_EVAL };
+        }
         if (url.includes("/api/trajectories")) {
           return { ok: true, json: async () => MOCK_TRAJECTORIES };
         }
@@ -153,30 +148,26 @@ describe("Foresight Horizon Web Lab", () => {
     );
   });
 
-  it("renders Foresight Horizon tree and updates NodeInspector on node click", async () => {
+  it("loads Tab 1 Live Foresight Sandbox by default and renders live PRM verdict + AST graph", async () => {
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByText("django__django-10001")).toBeInTheDocument();
+      expect(screen.getByTestId("live-decision-banner")).toBeInTheDocument();
     });
-    expect(screen.getByText("84.0%")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("tree-node-r2__s0"));
-    expect(screen.getByText("18.0%")).toBeInTheDocument();
-    expect(screen.getByText("22 callers")).toBeInTheDocument();
-    expect(screen.getByText("UNRESOLVED")).toBeInTheDocument();
+    expect(screen.getByText("trained_5model_prm")).toBeInTheDocument();
+    expect(screen.getByText("74.0%")).toBeInTheDocument();
+    expect(screen.getByLabelText("Live AST Call-Graph Blast Radius")).toBeInTheDocument();
   });
 
-  it("switches to Replay and Benchmarks tabs and renders real metrics", async () => {
+  it("switches to SWE-Agent Explorer and Science & Benchmarks tabs cleanly", async () => {
     render(<App />);
+    fireEvent.click(screen.getByText("2. SWE-Agent Explorer"));
     await waitFor(() => {
       expect(screen.getByText("django__django-10001")).toBeInTheDocument();
     });
-
-    fireEvent.click(screen.getByText("2. Unsteered vs. Foresight"));
     expect(screen.getByText(/Tokens saved: 4,200/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(/3\. Science & Benchmarks/i));
-    expect(screen.getByText("0.7600")).toBeInTheDocument();
+    expect(screen.getByText("0.7378")).toBeInTheDocument();
     expect(screen.getByText("Foresight Tree Search (Full)")).toBeInTheDocument();
   });
 });

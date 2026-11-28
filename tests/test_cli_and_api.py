@@ -110,7 +110,14 @@ def test_api_endpoints_and_privacy_contract(tmp_path: Path, monkeypatch) -> None
     health_str = json.dumps(health).lower()
     for forbidden in ("win" + "dows", "gpu", "cpu_model", "users\\", "hostname"):
         assert forbidden not in health_str
-    assert set(health.keys()) == {"status", "service", "version", "artifacts_ready", "data_tier"}
+    assert set(health.keys()) == {
+        "status",
+        "service",
+        "version",
+        "artifacts_ready",
+        "prm_ready",
+        "data_tier",
+    }
 
     traj = _get_route_endpoint(app, "/api/trajectories")().model_dump()
     assert traj["count"] == 1
@@ -134,3 +141,78 @@ def test_vercel_api_entrypoint_has_no_heavy_ml_imports() -> None:
     import api.index as vercel_entry
 
     assert vercel_entry.app is not None
+
+
+def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
+    """Test live POST /api/evaluate, POST /api/simulate-step, syntax resilience, and size limits."""
+    import pytest
+    from fastapi import HTTPException
+
+    from foresight.api import EvaluateRequest, SimulatedStepInput, SimulateStepsRequest
+
+    app = create_app()
+    eval_ep = _get_route_endpoint(app, "/api/evaluate")
+    sim_ep = _get_route_endpoint(app, "/api/simulate-step")
+
+    repo_files = {
+        "pkg/math_ops.py": "def safe_div(a, b):\n    return a / b\n",
+        "pkg/service.py": "from pkg.math_ops import safe_div\ndef ratio(x, y):\n    return safe_div(x, y)\n",
+    }
+
+    # 1. Clean edit -> real trained 5-model PRM + real AST caller edge
+    clean_req = EvaluateRequest(
+        issue_description="Handle ZeroDivisionError in safe_div",
+        repo_files=repo_files,
+        proposed_diff=(
+            "diff --git a/pkg/math_ops.py b/pkg/math_ops.py\n"
+            "--- a/pkg/math_ops.py\n"
+            "+++ b/pkg/math_ops.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            " def safe_div(a, b):\n"
+            "+    if b == 0:\n"
+            "+        return None\n"
+            "     return a / b\n"
+        ),
+    )
+    res_clean = eval_ep(clean_req)
+    assert res_clean.model_source == "trained_5model_prm"
+    assert res_clean.decision in {"COMMIT", "VETO", "FORK"}
+    assert res_clean.ast_parse_ok == 1
+    assert res_clean.blast_radius == 1
+    assert len(res_clean.member_values) == 5
+    assert any(e["caller_file"] == "pkg/service.py" for e in res_clean.caller_edges)
+
+    # 2. Broken syntax -> graceful ast_parse_ok == 0 without crashing
+    bad_req = EvaluateRequest(
+        issue_description="Broken syntax",
+        repo_files=repo_files,
+        updated_files={"pkg/math_ops.py": "def safe_div(:\n    return ???\n"},
+    )
+    res_bad = eval_ep(bad_req)
+    assert res_bad.ast_parse_ok == 0
+
+    # 3. Payload size limit (> 200 KB) raises HTTP 413
+    huge_req = EvaluateRequest(
+        issue_description="huge",
+        repo_files={"a.py": "x = 1\n" * 50000},
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        eval_ep(huge_req)
+    assert exc_info.value.status_code == 413
+
+    # 4. Multi-step simulate-step endpoint returns real controller trace
+    sim_req = SimulateStepsRequest(
+        issue_description="Fix safe_div",
+        repo_files=repo_files,
+        steps=[
+            SimulatedStepInput(
+                action_summary="Guard zero",
+                proposed_diff=clean_req.proposed_diff,
+                post_exit_code=0,
+                delta_tests_passed=1,
+            )
+        ],
+    )
+    sim_res = sim_ep(sim_req)
+    assert sim_res["model_source"] == "trained_5model_prm"
+    assert len(sim_res["events"]) == 1
