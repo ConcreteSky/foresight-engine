@@ -7,8 +7,9 @@ import {
 
 interface SandboxPreset {
   id: string;
+  index: string;
   label: string;
-  badge: string;
+  expected: "COMMIT" | "VETO" | "FORK";
   issue: string;
   files: Record<string, string>;
   diff: string;
@@ -21,7 +22,7 @@ interface SandboxPreset {
     prev_tests_ran: number;
     prog_score: number;
     thrash_ratio_prev: number;
-    prev_v_post: number;
+    v_post_prev: number;
   };
   deltaVeto: number;
   sigmaFork: number;
@@ -29,32 +30,30 @@ interface SandboxPreset {
 
 const PRESETS: SandboxPreset[] = [
   {
-    id: "clean_fix",
-    label: "1. Clean Surgical Fix",
-    badge: "COMMIT",
-    issue: "Fix ZeroDivisionError in safe_div when denominator is zero and add regression test.",
+    id: "clean_surgical",
+    index: "01",
+    label: "Clean Surgical Fix",
+    expected: "COMMIT",
+    issue: "Guard ZeroDivisionError in math_ops.safe_div when denominator is zero and add unit test.",
     files: {
-      "pkg/math_ops.py":
-        "def safe_div(a: float, b: float) -> float | None:\n    return a / b\n",
-      "pkg/metrics.py":
-        "from pkg.math_ops import safe_div\n\ndef ratio(hits: int, total: int) -> float | None:\n    return safe_div(hits, total)\n",
-      "tests/test_math_ops.py":
-        "from pkg.math_ops import safe_div\n\ndef test_div():\n    assert safe_div(10, 2) == 5.0\n",
+      "math_ops.py": "def safe_div(a: float, b: float) -> float | None:\n    return a / b\n",
+      "service.py": "from math_ops import safe_div\n\ndef ratio(x: int, y: int):\n    return safe_div(x, y)\n",
+      "test_math_ops.py": "from math_ops import safe_div\n\ndef test_div():\n    assert safe_div(10, 2) == 5.0\n",
     },
     diff: [
-      "diff --git a/pkg/math_ops.py b/pkg/math_ops.py",
-      "--- a/pkg/math_ops.py",
-      "+++ b/pkg/math_ops.py",
+      "diff --git a/math_ops.py b/math_ops.py",
+      "--- a/math_ops.py",
+      "+++ b/math_ops.py",
       "@@ -1,2 +1,4 @@",
       " def safe_div(a: float, b: float) -> float | None:",
       "+    if b == 0:",
       "+        return None",
       "     return a / b",
-      "diff --git a/tests/test_math_ops.py b/tests/test_math_ops.py",
-      "--- a/tests/test_math_ops.py",
-      "+++ b/tests/test_math_ops.py",
+      "diff --git a/test_math_ops.py b/test_math_ops.py",
+      "--- a/test_math_ops.py",
+      "+++ b/test_math_ops.py",
       "@@ -1,4 +1,7 @@",
-      " from pkg.math_ops import safe_div",
+      " from math_ops import safe_div",
       " ",
       " def test_div():",
       "     assert safe_div(10, 2) == 5.0",
@@ -71,69 +70,65 @@ const PRESETS: SandboxPreset[] = [
       prev_tests_ran: 1,
       prog_score: 2.0,
       thrash_ratio_prev: 0.0,
-      prev_v_post: 0.24,
+      v_post_prev: 0.28,
     },
-    deltaVeto: 0.103,
-    sigmaFork: 0.045,
+    deltaVeto: 0.1032,
+    sigmaFork: 0.095,
   },
   {
-    id: "broken_slop",
-    label: "2. High-Blast-Radius / Broken Slop",
-    badge: "VETO",
-    issue: "Fix timeout handling in execute_query without breaking existing callers.",
+    id: "high_blast_slop",
+    index: "02",
+    label: "High-Blast-Radius Slop",
+    expected: "VETO",
+    issue: "Handle malformed whitespace in core.parse_record without breaking downstream callers.",
     files: {
-      "core/engine.py":
-        "def execute_query(sql: str, timeout: int = 30) -> list:\n    return [sql, timeout]\n",
-      "api/search.py":
-        "from core.engine import execute_query\n\ndef run_search(q: str):\n    return execute_query(q)\n",
-      "api/reports.py":
-        "from core.engine import execute_query\n\ndef run_report(q: str):\n    return execute_query(q, timeout=60)\n",
-      "workers/sync.py":
-        "from core.engine import execute_query\n\ndef sync_all():\n    return execute_query('SELECT 1')\n",
+      "core.py": "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
+      "api.py": "from core import parse_record\n\ndef handle(body: str):\n    return parse_record(body)\n",
+      "cli.py": "from core import parse_record\n\ndef main(arg: str):\n    return parse_record(arg)\n",
+      "worker.py": "from core import parse_record\n\ndef consume(msg: str):\n    return parse_record(msg)\n",
+      "exporter.py": "from core import parse_record\n\ndef dump(line: str):\n    return parse_record(line)\n",
     },
     diff: [
-      "diff --git a/core/engine.py b/core/engine.py",
-      "--- a/core/engine.py",
-      "+++ b/core/engine.py",
-      "@@ -1,2 +1,6 @@",
-      "-def execute_query(sql: str, timeout: int = 30) -> list:",
-      "-    return [sql, timeout]",
-      "+def execute_query(sql: str, retries: int, strict_mode: bool = True:",
-      "+    # Broken syntax + signature break across 3 caller modules",
-      "+    if retries > 0 and strict_mode:",
+      "diff --git a/core.py b/core.py",
+      "--- a/core.py",
+      "+++ b/core.py",
+      "@@ -1,2 +1,7 @@",
+      "-def parse_record(raw: str) -> dict:",
+      "-    return {'raw': raw.strip()}",
+      "+def parse_record(raw: str, schema: dict, strict: bool = True:",
+      "+    # Signature rewrite + syntax error impacting 4 downstream modules, zero tests",
+      "+    if strict and schema:",
       "+        return ???",
     ].join("\n"),
     prior: {
       step_idx: 11,
-      total_steps: 14,
-      tokens_rem_frac: 0.2,
+      total_steps: 12,
+      tokens_rem_frac: 0.12,
       prev_exit_code: 1,
-      prev_test_pass_rate: 0.2,
+      prev_test_pass_rate: 0.1,
       prev_tests_ran: 1,
       prog_score: 0.0,
       thrash_ratio_prev: 0.85,
-      prev_v_post: 0.48,
+      v_post_prev: 0.55,
     },
-    deltaVeto: 0.103,
-    sigmaFork: 0.06,
+    deltaVeto: 0.1032,
+    sigmaFork: 0.095,
   },
   {
-    id: "blind_spot",
-    label: "3. Uncertain Core Refactor",
-    badge: "FORK",
+    id: "uncertain_refactor",
+    index: "03",
+    label: "Uncertain Core Refactor",
+    expected: "FORK",
     issue: "Refactor cache invalidation across storage backends to avoid stale reads.",
     files: {
-      "cache/store.py":
-        "def invalidate_key(key: str) -> bool:\n    return bool(key)\n",
-      "cache/router.py":
-        "from cache.store import invalidate_key\n\ndef flush(k: str):\n    return invalidate_key(k)\n",
-      "cache/replica.py":
-        "from cache.store import invalidate_key\n\ndef sync_drop(k: str):\n    return invalidate_key(k)\n",
+      "cache_store.py": "def invalidate_key(key: str) -> bool:\n    return bool(key)\n",
+      "router.py": "from cache_store import invalidate_key\n\ndef flush(k: str):\n    return invalidate_key(k)\n",
+      "replica.py": "from cache_store import invalidate_key\n\ndef sync_drop(k: str):\n    return invalidate_key(k)\n",
     },
     diff: [
-      "diff --git a/cache/store.py b/cache/store.py",
-      "--- a/cache/store.py",
-      "+++ b/cache/store.py",
+      "diff --git a/cache_store.py b/cache_store.py",
+      "--- a/cache_store.py",
+      "+++ b/cache_store.py",
       "@@ -1,2 +1,8 @@",
       " def invalidate_key(key: str) -> bool:",
       "+    if ':' in key:",
@@ -146,18 +141,18 @@ const PRESETS: SandboxPreset[] = [
       "     return bool(key)",
     ].join("\n"),
     prior: {
-      step_idx: 7,
-      total_steps: 15,
-      tokens_rem_frac: 0.52,
+      step_idx: 6,
+      total_steps: 12,
+      tokens_rem_frac: 0.5,
       prev_exit_code: 1,
       prev_test_pass_rate: 0.5,
       prev_tests_ran: 1,
       prog_score: 1.0,
-      thrash_ratio_prev: 0.45,
-      prev_v_post: 0.30,
+      thrash_ratio_prev: 0.4,
+      v_post_prev: 0.36,
     },
-    deltaVeto: 0.12,
-    sigmaFork: 0.008,
+    deltaVeto: 0.1032,
+    sigmaFork: 0.0253,
   },
 ];
 
@@ -170,7 +165,9 @@ export const LiveSandbox: React.FC = () => {
   const [prior, setPrior] = useState(PRESETS[0].prior);
   const [deltaVeto, setDeltaVeto] = useState<number>(PRESETS[0].deltaVeto);
   const [sigmaFork, setSigmaFork] = useState<number>(PRESETS[0].sigmaFork);
-  const [tokenBudget, setTokenBudget] = useState<number>(30000);
+  const [tokenBudget, setTokenBudget] = useState<number>(40000);
+
+  const [showPrLoader, setShowPrLoader] = useState<boolean>(false);
   const [prUrl, setPrUrl] = useState<string>("");
   const [prStatus, setPrStatus] = useState<string | null>(null);
 
@@ -179,7 +176,7 @@ export const LiveSandbox: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<number | null>(null);
 
-  const runEval = useCallback(
+  const runEvaluation = useCallback(
     async (
       curIssue: string,
       curFiles: Record<string, string>,
@@ -197,7 +194,7 @@ export const LiveSandbox: React.FC = () => {
           repo_files: curFiles,
           proposed_diff: curDiff,
           prior_state: curPrior,
-          gating_cfg: {
+          gating: {
             delta_veto: dVeto,
             sigma_fork: sFork,
             token_budget: budget,
@@ -205,7 +202,7 @@ export const LiveSandbox: React.FC = () => {
         });
         setResult(res);
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Evaluation error");
+        setError(err instanceof Error ? err.message : "Evaluation failed");
       } finally {
         setLoading(false);
       }
@@ -213,16 +210,15 @@ export const LiveSandbox: React.FC = () => {
     []
   );
 
-  // Auto-evaluate on initial load & debounced slider/preset updates
   useEffect(() => {
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     debounceRef.current = window.setTimeout(() => {
-      void runEval(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget);
-    }, 180);
+      void runEvaluation(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget);
+    }, 250);
     return () => {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
     };
-  }, [issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget, runEval]);
+  }, [issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget, runEvaluation]);
 
   const applyPreset = (p: SandboxPreset) => {
     setPresetId(p.id);
@@ -242,34 +238,32 @@ export const LiveSandbox: React.FC = () => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        setDiff(reader.result.slice(0, 120000));
-        setPrStatus(`Loaded ${file.name} (${file.size} bytes)`);
+        setDiff(reader.result.slice(0, 140000));
+        setPrStatus(`Loaded ${file.name}`);
       }
     };
     reader.readAsText(file);
   };
 
-  const handleLoadPR = async () => {
+  const handleFetchPR = async () => {
     if (!prUrl.trim()) return;
-    setPrStatus("Fetching public GitHub PR diff…");
+    setPrStatus("Fetching public PR diff…");
     try {
       const data = await fetchPRDiff(prUrl.trim());
       setDiff(data.diff);
       setIssue(`GitHub PR #${data.pr_number} on ${data.repo}`);
-      setPrStatus(
-        `Loaded ${data.repo}#${data.pr_number} (${data.source_diff_lines} src / ${data.test_diff_lines} test lines)`
-      );
+      setPrStatus(`Loaded ${data.repo}#${data.pr_number} (${data.files.length} files)`);
     } catch (err: unknown) {
       setPrStatus(err instanceof Error ? err.message : "Could not fetch PR diff");
     }
   };
 
-  const decisionColor =
-    result?.decision === "COMMIT"
-      ? "var(--emerald)"
-      : result?.decision === "VETO"
-        ? "var(--red)"
-        : "var(--gold)";
+  const verdictClass =
+    result?.decision === "VETO"
+      ? "veto"
+      : result?.decision === "FORK"
+        ? "fork"
+        : "commit";
 
   const modifiedNodes = result?.modified_files.length
     ? result.modified_files
@@ -278,53 +272,75 @@ export const LiveSandbox: React.FC = () => {
 
   return (
     <div>
-      {/* Preset bar */}
-      <div className="controls-row" style={{ justifyContent: "space-between" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      {/* Top Preset Strip */}
+      <div className="preset-strip">
+        <div className="preset-group">
           {PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
-              className={`preset-btn ${presetId === p.id ? "active" : ""}`}
+              className={`preset-block ${presetId === p.id ? "active" : ""}`}
               onClick={() => applyPreset(p)}
             >
+              <span className="mono" style={{ color: "var(--pencil-mid)" }}>
+                {p.index} ·
+              </span>
               <span>{p.label}</span>
-              <span
-                className={`badge ${
-                  p.badge === "COMMIT" ? "golden" : p.badge === "VETO" ? "cutoff" : "blind"
-                }`}
-                style={{ marginLeft: 8 }}
-              >
-                {p.badge}
+              <span className={`tag ${p.expected === "VETO" ? "veto" : p.expected === "COMMIT" ? "commit" : ""}`}>
+                {p.expected}
               </span>
             </button>
           ))}
         </div>
 
-        <button
-          type="button"
-          className="run-btn"
-          onClick={() => void runEval(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget)}
-          disabled={loading}
-        >
-          {loading ? "Evaluating…" : "Run Foresight"}
-        </button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <label className="btn-secondary">
+            Upload .diff
+            <input type="file" accept=".diff,.patch,.txt" onChange={handleDiffUpload} hidden />
+          </label>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowPrLoader((prev) => !prev)}
+          >
+            Load GitHub PR
+          </button>
+        </div>
       </div>
 
-      <div className="sandbox-grid">
-        {/* Left: User Input Panel */}
-        <section className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <h3 style={{ margin: 0, fontSize: "0.98rem" }}>Input: Codebase, Proposed Diff &amp; Gate</h3>
-            <label className="upload-label">
-              Upload .diff / .patch
-              <input type="file" accept=".diff,.patch,.txt" onChange={handleDiffUpload} hidden />
-            </label>
+      {showPrLoader && (
+        <div className="panel" style={{ marginBottom: 20, padding: 14 }}>
+          <label htmlFor="pr-url-input" className="field-label">
+            Public GitHub PR URL
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              id="pr-url-input"
+              type="url"
+              className="text-input"
+              placeholder="https://github.com/owner/repo/pull/123"
+              value={prUrl}
+              onChange={(e) => setPrUrl(e.target.value)}
+            />
+            <button type="button" className="btn-secondary" onClick={() => void handleFetchPR()}>
+              Fetch
+            </button>
           </div>
+          {prStatus && (
+            <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 6 }}>
+              {prStatus}
+            </div>
+          )}
+        </div>
+      )}
 
+      {/* 2-Column Workspace */}
+      <div className="workspace-grid">
+        {/* Left Column: Inputs */}
+        <section className="panel">
           <div className="field-group">
-            <label htmlFor="issue-input" className="metric-label">
-              Issue / Task Description
+            <label htmlFor="issue-input" className="field-label">
+              Issue Description
             </label>
             <input
               id="issue-input"
@@ -335,39 +351,14 @@ export const LiveSandbox: React.FC = () => {
             />
           </div>
 
-          {/* Optional public GitHub PR loader */}
           <div className="field-group">
-            <label htmlFor="pr-url-input" className="metric-label">
-              Or Load Public GitHub PR Diff
-            </label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                id="pr-url-input"
-                type="url"
-                className="text-input"
-                placeholder="https://github.com/owner/repo/pull/123"
-                value={prUrl}
-                onChange={(e) => setPrUrl(e.target.value)}
-              />
-              <button type="button" className="tab-btn" onClick={() => void handleLoadPR()}>
-                Fetch PR
-              </button>
-            </div>
-            {prStatus && (
-              <div className="mono" style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
-                {prStatus}
-              </div>
-            )}
-          </div>
-
-          {/* Mini-repo file tabs */}
-          <div className="field-group">
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+            <span className="field-label">Mini-Repo Python Files</span>
+            <div className="file-tabs">
               {Object.keys(files).map((fname) => (
                 <button
                   key={fname}
                   type="button"
-                  className={`file-tab mono ${activeFile === fname ? "active" : ""}`}
+                  className={`file-tab ${activeFile === fname ? "active" : ""}`}
                   onClick={() => setActiveFile(fname)}
                 >
                   {fname}
@@ -376,252 +367,257 @@ export const LiveSandbox: React.FC = () => {
             </div>
             <textarea
               aria-label="Repository file editor"
-              className="code-editor mono"
+              className="code-editor"
               rows={5}
               value={files[activeFile] ?? ""}
               onChange={(e) => setFiles({ ...files, [activeFile]: e.target.value })}
             />
           </div>
 
-          {/* Proposed Unified Diff */}
           <div className="field-group">
-            <label htmlFor="diff-editor" className="metric-label">
-              Proposed Unified Diff (Evaluated Before Execution)
+            <label htmlFor="diff-editor" className="field-label">
+              Proposed Unified Diff
             </label>
             <textarea
               id="diff-editor"
-              className="code-editor mono"
+              className="code-editor"
               rows={8}
               value={diff}
               onChange={(e) => setDiff(e.target.value)}
             />
           </div>
 
-          {/* Live Threshold Sliders */}
           <div className="slider-grid">
-            <div className="metric-box">
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem" }}>
-                <label htmlFor="delta-veto-slider">Veto Threshold (δ_veto)</label>
-                <strong className="mono">{deltaVeto.toFixed(3)}</strong>
+            <div className="slider-box">
+              <div className="slider-head">
+                <label htmlFor="delta-veto-slider">δ_veto</label>
+                <span className="mono" style={{ color: "var(--ink-white)" }}>
+                  {deltaVeto.toFixed(4)}
+                </span>
               </div>
               <input
                 id="delta-veto-slider"
                 type="range"
-                min={0.01}
-                max={0.4}
+                min={0.02}
+                max={0.3}
                 step={0.005}
                 value={deltaVeto}
                 onChange={(e) => setDeltaVeto(Number(e.target.value))}
-                style={{ width: "100%", marginTop: 6 }}
               />
             </div>
 
-            <div className="metric-box">
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem" }}>
-                <label htmlFor="sigma-fork-slider">Fork Threshold (σ_fork)</label>
-                <strong className="mono">{sigmaFork.toFixed(3)}</strong>
+            <div className="slider-box">
+              <div className="slider-head">
+                <label htmlFor="sigma-fork-slider">σ_fork</label>
+                <span className="mono" style={{ color: "var(--ink-white)" }}>
+                  {sigmaFork.toFixed(4)}
+                </span>
               </div>
               <input
                 id="sigma-fork-slider"
                 type="range"
-                min={0.002}
-                max={0.12}
+                min={0.005}
+                max={0.1}
                 step={0.002}
                 value={sigmaFork}
                 onChange={(e) => setSigmaFork(Number(e.target.value))}
-                style={{ width: "100%", marginTop: 6 }}
               />
             </div>
 
-            <div className="metric-box">
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem" }}>
-                <label htmlFor="budget-slider">Token Budget (B_rem)</label>
-                <strong className="mono">{tokenBudget.toLocaleString()}</strong>
+            <div className="slider-box">
+              <div className="slider-head">
+                <label htmlFor="budget-slider">Token Budget</label>
+                <span className="mono" style={{ color: "var(--ink-white)" }}>
+                  {(tokenBudget / 1000).toFixed(0)}k
+                </span>
               </div>
               <input
                 id="budget-slider"
                 type="range"
-                min={2000}
-                max={50000}
-                step={1000}
+                min={10000}
+                max={80000}
+                step={2000}
                 value={tokenBudget}
                 onChange={(e) => setTokenBudget(Number(e.target.value))}
-                style={{ width: "100%", marginTop: 6 }}
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ width: "100%" }}
+            disabled={loading}
+            onClick={() => void runEvaluation(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget)}
+          >
+            {loading ? "Evaluating…" : "Run Foresight"}
+          </button>
         </section>
 
-        {/* Right: Live Engine Verdict & AST Call-Graph */}
-        <section className="card">
+        {/* Right Column: Live Engine Output */}
+        <section className="panel">
           {error && (
-            <div className="card" style={{ borderColor: "var(--red)", marginBottom: 12 }}>
-              {error}
+            <div className="verdict-banner veto" style={{ marginBottom: 16 }}>
+              <span style={{ color: "var(--veto-red)", fontSize: "0.85rem" }}>{error}</span>
             </div>
           )}
 
           {result ? (
             <>
-              <div
-                className="decision-banner"
-                style={{ borderColor: decisionColor }}
-                data-testid="live-decision-banner"
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className={`verdict-banner ${verdictClass}`} data-testid="live-decision-banner">
+                <div className="verdict-head">
                   <div>
-                    <div className="metric-label">PRE-COMMIT 3-WAY GATE VERDICT</div>
-                    <div className="mono" style={{ fontSize: "1.45rem", fontWeight: 700, color: decisionColor }}>
-                      {result.decision}
+                    <div className="verdict-word" style={{ color: result.decision === "VETO" ? "var(--veto-red)" : "var(--ink-white)" }}>
+                      {result.decision === "VETO" ? (
+                        <span className="crimson-dot" />
+                      ) : (
+                        <span className="fremen-dot" />
+                      )}
+                      <span>{result.decision}</span>
+                    </div>
+                    <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+                      Real 5-Model PRM · live ast.parse()
                     </div>
                   </div>
-                  <div style={{ textAlign: "right" }}>
-                    <span className="badge mono">{result.model_source}</span>
-                    <div className="mono" style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>
-                      ΔV = {result.advantage >= 0 ? "+" : ""}
-                      {result.advantage.toFixed(4)} · σ = {result.sigma.toFixed(4)}
-                    </div>
+                  <div className="mono" style={{ fontSize: "0.76rem", color: "var(--pencil-light)", textAlign: "right" }}>
+                    ΔV {result.advantage >= 0 ? "+" : ""}
+                    {result.advantage.toFixed(4)}
+                    <br />
+                    σ {result.sigma.toFixed(4)}
                   </div>
                 </div>
-                <p style={{ margin: "8px 0 0", fontSize: "0.86rem", color: "var(--text)" }}>
-                  {result.rationale}
+                <p style={{ margin: "10px 0 0", fontSize: "0.85rem", color: "var(--pencil-bright)" }}>
+                  {result.reason}
                 </p>
               </div>
 
-              {/* Live 2D SVG AST Call-Graph Blast Radius */}
-              <div style={{ marginTop: 14 }}>
+              {/* Live 2D Monochrome AST Call-Graph SVG */}
+              <div>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span className="metric-label">Live Python AST Call-Graph Blast Radius</span>
-                  <span className="mono" style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                    {result.blast_radius} caller file(s) · AST {result.ast_parse_ok ? "VALID" : "SYNTAX ERROR"}
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Live 2D AST Call-Graph
+                  </span>
+                  <span className="mono" style={{ fontSize: "0.74rem", color: "var(--pencil-light)" }}>
+                    AST {result.ast_parse_ok ? "OK" : "SYNTAX ERROR"} · {result.call_graph_fan_in} caller(s)
                   </span>
                 </div>
                 <svg
                   role="img"
                   aria-label="Live AST Call-Graph Blast Radius"
                   width="100%"
-                  viewBox="0 0 520 165"
-                  style={{ background: "#0b0e14", borderRadius: 6, border: "1px solid var(--border)" }}
+                  viewBox="0 0 520 180"
+                  style={{ background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
                 >
-                  {modifiedNodes.slice(0, 3).map((mfile, i) => {
-                    const y = 42 + i * 44;
+                  {modifiedNodes.slice(0, 2).map((mfile, i) => {
+                    const y = 46 + i * 54;
                     return (
                       <g key={`mod-${mfile}`}>
                         <rect
-                          x={18}
+                          x={16}
                           y={y - 16}
-                          width={175}
+                          width={170}
                           height={32}
-                          rx={6}
-                          fill="#1c222b"
-                          stroke={result.ast_parse_ok ? "#f59e0b" : "#ef4444"}
-                          strokeWidth={2}
+                          rx={2}
+                          fill="#141414"
+                          stroke={result.ast_parse_ok ? "#d4d4d4" : "#dc2626"}
+                          strokeWidth={1.2}
+                          strokeDasharray={result.ast_parse_ok ? undefined : "4 3"}
                         />
-                        <text x={105} y={y + 4} textAnchor="middle" fill="#e6edf3" fontSize="11" fontFamily="var(--mono)">
-                          {mfile.slice(0, 22)}
+                        <circle cx={28} cy={y} r={3} fill={result.ast_parse_ok ? "#1d6fff" : "#dc2626"} />
+                        <text x={38} y={y + 4} fill="#ffffff" fontSize="11" fontFamily="var(--font-mono)">
+                          {mfile.slice(0, 19)}
                         </text>
                       </g>
                     );
                   })}
 
                   {callerNodes.length > 0 ? (
-                    callerNodes.slice(0, 3).map((cfile, j) => {
-                      const cy = 42 + j * 44;
-                      const sym = result.caller_edges.find((e) => e.caller_file === cfile)?.symbol ?? "calls";
+                    callerNodes.slice(0, 4).map((cfile, j) => {
+                      const cy = 28 + j * 40;
+                      const edge = result.caller_edges.find((e) => e.source === cfile);
                       return (
                         <g key={`caller-${cfile}`}>
                           <line
-                            x1={193}
-                            y1={42}
-                            x2={322}
+                            x1={186}
+                            y1={46}
+                            x2={326}
                             y2={cy}
-                            stroke={result.decision === "VETO" ? "#ef4444" : "#58a6ff"}
-                            strokeWidth={2}
-                            strokeDasharray={result.decision === "VETO" ? "5 4" : undefined}
+                            stroke={result.decision === "VETO" ? "#dc2626" : "#6e6e6e"}
+                            strokeWidth={1.2}
+                            strokeDasharray={result.decision === "VETO" ? "4 3" : undefined}
                           />
-                          <text x={258} y={(42 + cy) / 2 - 4} textAnchor="middle" fill="#8b949e" fontSize="9.5" fontFamily="var(--mono)">
-                            {sym}()
-                          </text>
+                          {edge && (
+                            <text
+                              x={256}
+                              y={(46 + cy) / 2 - 3}
+                              textAnchor="middle"
+                              fill="#a3a3a3"
+                              fontSize="9"
+                              fontFamily="var(--font-mono)"
+                            >
+                              {edge.symbol}()
+                            </text>
+                          )}
                           <rect
-                            x={322}
-                            y={cy - 16}
-                            width={180}
-                            height={32}
-                            rx={6}
-                            fill="#161b22"
-                            stroke={result.decision === "VETO" ? "#ef4444" : "#22c55e"}
-                            strokeWidth={1.8}
+                            x={326}
+                            y={cy - 14}
+                            width={176}
+                            height={28}
+                            rx={2}
+                            fill="#0f0f0f"
+                            stroke={result.decision === "VETO" ? "#dc2626" : "#383838"}
+                            strokeWidth={1.1}
+                            strokeDasharray={result.decision === "VETO" ? "4 3" : undefined}
                           />
-                          <text x={412} y={cy + 4} textAnchor="middle" fill="#e6edf3" fontSize="11" fontFamily="var(--mono)">
-                            {cfile.slice(0, 22)}
+                          <text x={338} y={cy + 4} fill="#d4d4d4" fontSize="10.5" fontFamily="var(--font-mono)">
+                            {cfile.slice(0, 21)}
                           </text>
                         </g>
                       );
                     })
                   ) : (
-                    <text x={360} y={84} textAnchor="middle" fill="#8b949e" fontSize="11" fontFamily="var(--mono)">
+                    <text x={355} y={92} textAnchor="middle" fill="#6e6e6e" fontSize="11" fontFamily="var(--font-mono)">
                       No external caller files impacted (fan-in = 0)
                     </text>
                   )}
                 </svg>
               </div>
 
-              {/* Real M_pre Metrics */}
-              <div className="metric-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-                <div className="metric-box">
-                  <div className="metric-label">Hidden-Test Survival</div>
-                  <div className="metric-val mono" style={{ color: "var(--emerald)" }}>
-                    {(result.p_pass * 100).toFixed(1)}%
-                  </div>
+              {/* 4 Legible Metric Blocks (2x2 Grid) */}
+              <div className="metric-grid-2x2">
+                <div className="metric-cell">
+                  <div className="metric-cell-label">Test Survival (p_pass)</div>
+                  <div className="metric-cell-val">{(result.p_pass * 100).toFixed(1)}%</div>
                 </div>
-                <div className="metric-box">
-                  <div className="metric-label">Regression Risk</div>
-                  <div className="metric-val mono" style={{ color: "var(--red)" }}>
+                <div className="metric-cell">
+                  <div className="metric-cell-label">Regression Risk (p_reg)</div>
+                  <div
+                    className="metric-cell-val"
+                    style={{ color: result.p_reg > 0.35 ? "var(--veto-red)" : "var(--ink-white)" }}
+                  >
                     {(result.p_reg * 100).toFixed(1)}%
                   </div>
                 </div>
-                <div className="metric-box">
-                  <div className="metric-label">Diff Hygiene</div>
-                  <div className="metric-val mono">{(result.q_hygiene * 100).toFixed(1)}%</div>
+                <div className="metric-cell">
+                  <div className="metric-cell-label">Blast Radius (Callers)</div>
+                  <div className="metric-cell-val">{result.call_graph_fan_in} files</div>
                 </div>
-                <div className="metric-box">
-                  <div className="metric-label">Epistemic Spread (σ)</div>
-                  <div className="metric-val mono">±{result.sigma.toFixed(4)}</div>
-                </div>
-                <div className="metric-box">
-                  <div className="metric-label">Source / Test Diff</div>
-                  <div className="metric-val mono">
-                    {result.source_diff_lines} / {result.test_diff_lines}
-                  </div>
-                </div>
-                <div className="metric-box">
-                  <div className="metric-label">Cyclomatic Δ / Cosine</div>
-                  <div className="metric-val mono">
-                    {result.cyclomatic_delta >= 0 ? "+" : ""}
-                    {result.cyclomatic_delta} / {result.issue_symbol_cosine.toFixed(2)}
+                <div className="metric-cell">
+                  <div className="metric-cell-label">Uncertainty (σ) · Src/Test</div>
+                  <div className="metric-cell-val">
+                    ±{result.sigma.toFixed(3)} · {result.source_diff_lines}/{result.test_diff_lines}
                   </div>
                 </div>
               </div>
 
-              {/* 5-Model Ensemble Predictions */}
-              <div className="metric-box" style={{ marginTop: 10 }}>
-                <div className="metric-label">5-Model PRM Ensemble Member Values (V_pre)</div>
-                <div className="mono" style={{ fontSize: "0.78rem", marginTop: 4, color: "var(--muted)" }}>
-                  {result.member_values.map((v, idx) => `M${idx + 1}: ${v.toFixed(3)}`).join("  ·  ")}
-                </div>
-              </div>
-
-              {/* Live Backtrack Summary Preview on VETO */}
               {result.backtrack_preview && (
-                <div style={{ marginTop: 12 }}>
-                  <div className="metric-label">Injected Rollback Context Preview</div>
-                  <pre className="diff-box mono" style={{ borderColor: "var(--red)" }}>
-                    {result.backtrack_preview}
-                  </pre>
-                </div>
+                <pre className="backtrack-box">{result.backtrack_preview}</pre>
               )}
             </>
           ) : (
-            <p style={{ color: "var(--muted)" }}>Running live Pre-Commit evaluation…</p>
+            <p className="mono" style={{ color: "var(--pencil-mid)", fontSize: "0.82rem" }}>
+              Running live Pre-Commit evaluation…
+            </p>
           )}
         </section>
       </div>

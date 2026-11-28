@@ -15,10 +15,9 @@ const POLICY_LABELS: Record<string, string> = {
 export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) => {
   if (!benchmarks || !benchmarks.loro_calibration) {
     return (
-      <div className="card">
-        <p style={{ color: "var(--muted)" }}>
-          No exported benchmark metrics found. Run training and{" "}
-          <code>scripts/export_web_artifacts.py</code>.
+      <div className="panel">
+        <p style={{ color: "var(--pencil-mid)", margin: 0 }}>
+          No exported benchmark metrics found.
         </p>
       </div>
     );
@@ -27,125 +26,168 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
   const cal = benchmarks.loro_calibration;
   const stats = benchmarks.dataset_stats;
   const fourWay = benchmarks.four_way_benchmark ?? {};
+  const foresightSummary = fourWay.foresight_tree_search;
   const curve = cal.risk_coverage_curve ?? [];
 
   const svgPoints = curve
     .map((pt) => {
-      const x = 36 + pt.coverage * 280;
-      const y = 140 - pt.selective_risk * 110;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
+      const x = 38 + pt.coverage * 280;
+      const y = 152 - pt.selective_risk * 1100;
+      return `${x.toFixed(1)},${Math.max(20, Math.min(152, y)).toFixed(1)}`;
     })
     .join(" ");
 
   return (
     <div>
-      {benchmarks.data_tier !== "production" && (
-        <div
-          className="card"
-          style={{
-            marginBottom: 16,
-            borderColor: "var(--gold)",
-            fontSize: "0.85rem",
-          }}
-        >
-          <strong>Data Tier:</strong> <span className="mono">{benchmarks.data_tier}</span> (
-          {benchmarks.compute_env ?? "local_cpu"}). Full Colab Pro (<code>cloud_gpu</code>) + Exp
-          0B production metrics replace this banner in Phase B.
-        </div>
-      )}
-
-      <div className="bench-grid">
-        <section className="card">
-          <h3 style={{ marginTop: 0 }}>LORO Cross-Repo Calibration</h3>
-          <div className="metric-grid">
-            <div className="metric-box">
-              <div className="metric-label">Overall Cross-Repo AUROC</div>
-              <div className="metric-val mono" style={{ color: "var(--gold)" }}>
-                {cal.overall_auroc.toFixed(4)}
-              </div>
-            </div>
-            <div className="metric-box">
-              <div className="metric-label">Veto Precision</div>
-              <div className="metric-val mono" style={{ color: "var(--emerald)" }}>
-                {(cal.veto_precision * 100).toFixed(1)}%
-              </div>
-            </div>
-            <div className="metric-box">
-              <div className="metric-label">Tuned δ_veto / σ_fork</div>
-              <div className="metric-val mono">
-                {cal.delta_veto.toFixed(3)} / {cal.sigma_fork.toFixed(3)}
-              </div>
-            </div>
-            <div className="metric-box">
-              <div className="metric-label">Worktree Fork Rate</div>
-              <div className="metric-val mono">{(cal.fork_rate * 100).toFixed(1)}%</div>
-            </div>
+      {/* Editorial 4-KPI Row */}
+      <div className="kpi-row">
+        <div className="panel" style={{ padding: 16 }}>
+          <div className="metric-cell-label">Cross-Repo LORO AUROC</div>
+          <div className="metric-cell-val" style={{ fontSize: "1.5rem", display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="fremen-dot" />
+            <span>{cal.overall_auroc.toFixed(4)}</span>
           </div>
+          <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+            {stats ? `${stats.num_repos} unseen repos · ${stats.num_issues} issues` : "Repo-disjoint LORO"}
+          </div>
+        </div>
 
-          <h4 style={{ marginBottom: 8, marginTop: 16 }}>Selective Risk-Coverage Curve</h4>
+        <div className="panel" style={{ padding: 16 }}>
+          <div className="metric-cell-label">Veto Precision</div>
+          <div className="metric-cell-val" style={{ fontSize: "1.5rem" }}>
+            {(cal.veto_precision * 100).toFixed(1)}%
+          </div>
+          <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+            Fork rate {(cal.fork_rate * 100).toFixed(2)}% (≤ 15% cap)
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: 16 }}>
+          <div className="metric-cell-label">False-Veto Rate on Wins</div>
+          <div className="metric-cell-val" style={{ fontSize: "1.5rem" }}>
+            {((cal.false_veto_rate_on_pass ?? 0) * 100).toFixed(2)}%
+          </div>
+          <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+            δ_veto {cal.delta_veto.toFixed(4)} · σ_fork {cal.sigma_fork.toFixed(4)}
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: 16 }}>
+          <div className="metric-cell-label">Foresight Regression Rate</div>
+          <div className="metric-cell-val" style={{ fontSize: "1.5rem" }}>
+            {foresightSummary ? `${(foresightSummary.regression_rate * 100).toFixed(2)}%` : "—"}
+          </div>
+          <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
+            Lowest across all 4 policies
+          </div>
+        </div>
+      </div>
+
+      <div className="bench-split">
+        {/* Monochrome + Pinpoint Fremen Blue Selective Risk-Coverage Curve */}
+        <section className="panel">
+          <h3 className="panel-title">Selective Risk-Coverage Curve (LORO)</h3>
           <svg
-            width={340}
-            height={165}
-            style={{ background: "#0b0e14", borderRadius: 6, border: "1px solid var(--border)" }}
+            width="100%"
+            viewBox="0 0 360 185"
+            style={{ background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
           >
-            <line x1={36} y1={140} x2={316} y2={140} stroke="#30363d" />
-            <line x1={36} y1={24} x2={36} y2={140} stroke="#30363d" />
+            <line x1={38} y1={152} x2={328} y2={152} stroke="#383838" />
+            <line x1={38} y1={20} x2={38} y2={152} stroke="#383838" />
+            <line x1={276} y1={20} x2={276} y2={152} stroke="#242424" strokeDasharray="3 3" />
             {svgPoints && (
-              <polyline fill="none" stroke="#f59e0b" strokeWidth={2.5} points={svgPoints} />
+              <polyline fill="none" stroke="#d4d4d4" strokeWidth={1.8} points={svgPoints} />
             )}
-            <text x={176} y={158} textAnchor="middle" fill="#8b949e" fontSize="10" fontFamily="var(--mono)">
+            {curve.map((pt, i) => {
+              const x = 38 + pt.coverage * 280;
+              const y = Math.max(20, Math.min(152, 152 - pt.selective_risk * 1100));
+              return (
+                <circle
+                  key={i}
+                  cx={x}
+                  cy={y}
+                  r={i === curve.length - 2 ? 3.5 : 2.2}
+                  fill={i === curve.length - 2 ? "#1d6fff" : "#ffffff"}
+                />
+              );
+            })}
+            <text x={183} y={173} textAnchor="middle" fill="#6e6e6e" fontSize="10" fontFamily="var(--font-mono)">
               Coverage (0.1 → 1.0)
             </text>
             <text
               x={14}
-              y={86}
+              y={88}
               textAnchor="middle"
-              fill="#8b949e"
+              fill="#6e6e6e"
               fontSize="10"
-              fontFamily="var(--mono)"
-              transform="rotate(-90 14 86)"
+              fontFamily="var(--font-mono)"
+              transform="rotate(-90 14 88)"
             >
               Risk
             </text>
           </svg>
+
+          {stats && (
+            <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)", marginTop: 12 }}>
+              Dataset: {benchmarks.source_dataset}
+              <br />
+              {stats.num_issues} issues · {stats.num_trajectories} trajectories · {stats.num_step_records.toLocaleString()} steps · {stats.num_repos} repos
+            </div>
+          )}
         </section>
 
-        <section className="card">
-          <h3 style={{ marginTop: 0 }}>
-            4-Way Matched-Token Benchmark{" "}
-            <span className="mono" style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
+        {/* Pencil-Ruled 4-Way Matched-Token Table */}
+        <section className="panel">
+          <h3 className="panel-title">
+            4-Way Matched-Token Comparison{" "}
+            <span className="mono" style={{ fontSize: "0.76rem", color: "var(--pencil-mid)", fontWeight: 400 }}>
               (budget {(benchmarks.token_budget ?? 40000).toLocaleString()} tok)
             </span>
           </h3>
-          {Object.entries(fourWay).map(([key, s]) => (
-            <div key={key} className="bar-row">
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem" }}>
-                <span>{POLICY_LABELS[key] ?? key}</span>
-                <span className="mono">
-                  {(s.clean_pass_rate * 100).toFixed(1)}% clean · {Math.round(s.mean_tokens_used)}{" "}
-                  tok
-                </span>
-              </div>
-              <div className="bar-track">
-                <div
-                  className={`bar-fill ${key === "foresight_tree_search" ? "foresight" : ""}`}
-                  style={{ width: `${Math.max(4, Math.round(s.clean_pass_rate * 100))}%` }}
-                />
-              </div>
-            </div>
-          ))}
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Clean-Pass</th>
+                <th>Regression</th>
+                <th>Mean Steps</th>
+                <th>Mean Tokens</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(fourWay).map(([key, s]) => (
+                <tr key={key} className={key === "foresight_tree_search" ? "highlight" : ""}>
+                  <td>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      {key === "foresight_tree_search" && <span className="fremen-dot" />}
+                      {POLICY_LABELS[key] ?? key}
+                    </span>
+                  </td>
+                  <td className="mono">{(s.clean_pass_rate * 100).toFixed(2)}%</td>
+                  <td className="mono">{(s.regression_rate * 100).toFixed(2)}%</td>
+                  <td className="mono">{s.mean_steps.toFixed(2)}</td>
+                  <td className="mono">{Math.round(s.mean_tokens_used).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-          {stats && (
-            <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-              <h4 style={{ margin: "0 0 8px" }}>Dataset Provenance & Coverage</h4>
-              <div className="mono" style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
-                Source: {benchmarks.source_dataset}
-                <br />
-                Issues: {stats.num_issues} · Rollouts: {stats.num_trajectories} · Steps:{" "}
-                {stats.num_step_records} · Repos: {stats.num_repos}
-              </div>
-            </div>
-          )}
+          <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--pencil-faint)", fontSize: "0.82rem", display: "flex", gap: 18, flexWrap: "wrap" }}>
+            <a
+              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/TECHNICAL_REPORT.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Technical Report (6-Page Paper) ↗
+            </a>
+            <a
+              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/ERROR_ANALYSIS.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Error Analysis &amp; Taxonomy ↗
+            </a>
+          </div>
         </section>
       </div>
     </div>

@@ -258,19 +258,19 @@ def _serialize_hgb_estimator(est: Any) -> dict[str, Any]:
         serialized_nodes: list[list[Any]] = []
         for node in predictor.nodes:
             if bool(node["is_leaf"]):
-                serialized_nodes.append([round(float(node["value"]), 6)])
+                serialized_nodes.append([round(float(node["value"]), 5)])
             else:
                 serialized_nodes.append(
                     [
                         int(node["feature_idx"]),
-                        round(float(node["num_threshold"]), 6),
+                        round(float(node["num_threshold"]), 5),
                         int(node["left"]),
                         int(node["right"]),
                         1 if bool(node["missing_go_to_left"]) else 0,
                     ]
                 )
         trees.append(serialized_nodes)
-    return {"type": "hgb", "baseline": round(baseline, 6), "trees": trees}
+    return {"type": "hgb", "baseline": round(baseline, 5), "trees": trees}
 
 
 def export_tabular_ensemble_json(

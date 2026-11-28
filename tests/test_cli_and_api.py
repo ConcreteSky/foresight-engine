@@ -175,12 +175,12 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
         ),
     )
     res_clean = eval_ep(clean_req)
-    assert res_clean.model_source == "trained_5model_prm"
+    assert res_clean.model_source == "pure_python_loro_ensemble"
     assert res_clean.decision in {"COMMIT", "VETO", "FORK"}
     assert res_clean.ast_parse_ok == 1
-    assert res_clean.blast_radius == 1
+    assert res_clean.call_graph_fan_in == 1
     assert len(res_clean.member_values) == 5
-    assert any(e["caller_file"] == "pkg/service.py" for e in res_clean.caller_edges)
+    assert any(e["source"] == "pkg/service.py" for e in res_clean.caller_edges)
 
     # 2. Broken syntax -> graceful ast_parse_ok == 0 without crashing
     bad_req = EvaluateRequest(
@@ -214,5 +214,5 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
         ],
     )
     sim_res = sim_ep(sim_req)
-    assert sim_res["model_source"] == "trained_5model_prm"
+    assert sim_res["model_source"] == "pure_python_loro_ensemble"
     assert len(sim_res["events"]) == 1

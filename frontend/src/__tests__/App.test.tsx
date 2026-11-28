@@ -3,28 +3,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 
 const MOCK_EVAL = {
-  model_source: "trained_5model_prm",
   decision: "COMMIT",
+  model_source: "pure_python_loro_ensemble",
   advantage: 0.06,
   p_pass: 0.74,
   p_reg: 0.05,
   q_hygiene: 0.91,
   c_rem: 4200,
-  value_pre: 0.30,
+  value_pre: 0.34,
   sigma: 0.012,
-  member_values: [0.29, 0.31, 0.30, 0.28, 0.32],
-  blast_radius: 1,
+  member_values: [0.33, 0.35, 0.34, 0.32, 0.36],
   ast_parse_ok: 1,
+  call_graph_fan_in: 1,
   cyclomatic_delta: 1,
   source_diff_lines: 2,
   test_diff_lines: 3,
   unrelated_file_scatter: 0.0,
   issue_symbol_cosine: 0.62,
   touched_symbols: ["safe_div"],
-  impacted_files: ["pkg/metrics.py"],
-  modified_files: ["pkg/math_ops.py"],
-  caller_edges: [{ caller_file: "pkg/metrics.py", target_file: "pkg/math_ops.py", symbol: "safe_div" }],
-  rationale: "Viable edit (dV=+0.060, sigma=0.012); committing directly.",
+  impacted_files: ["service.py"],
+  modified_files: ["math_ops.py"],
+  caller_edges: [{ source: "service.py", target: "math_ops.py", symbol: "safe_div" }],
+  reason: "Viable edit (dV=+0.060, sigma=0.012); committing directly.",
   backtrack_preview: null,
 };
 
@@ -46,7 +46,7 @@ const MOCK_TRAJECTORIES = {
           rollout_id: "r1",
           step_idx: 0,
           parent_id: null,
-          branch_type: "golden_path",
+          branch_type: "passing_path",
           action_summary: "Fix queryset filter edge case",
           p_pass: 0.84,
           p_reg: 0.06,
@@ -102,10 +102,11 @@ const MOCK_BENCHMARKS = {
   },
   loro_calibration: {
     overall_auroc: 0.7378,
-    per_repo_auroc: { "fold_1": 0.8515 },
+    per_repo_auroc: { fold_1: 0.8515 },
     delta_veto: 0.1032,
     sigma_fork: 0.0253,
     veto_precision: 1.0,
+    false_veto_rate_on_pass: 0.0,
     fork_rate: 0.1499,
     risk_coverage_curve: [
       { coverage: 0.5, selective_risk: 0.0216, max_sigma: 0.0087 },
@@ -129,8 +130,9 @@ const MOCK_BENCHMARKS = {
   token_budget: 40000,
 };
 
-describe("Interactive Foresight Engine Product UI", () => {
+describe("Foresight Engine Are.na Monochrome UI", () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
@@ -148,25 +150,30 @@ describe("Interactive Foresight Engine Product UI", () => {
     );
   });
 
-  it("loads Tab 1 Live Foresight Sandbox by default and renders live PRM verdict + AST graph", async () => {
+  it("shows OnboardingIntro on first visit and enters Try It Live sandbox on CTA click", async () => {
     render(<App />);
+    expect(screen.getByText("01 · INSPECT")).toBeInTheDocument();
+    expect(screen.getByText("Continue to Engine →")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Continue to Engine →"));
+
     await waitFor(() => {
       expect(screen.getByTestId("live-decision-banner")).toBeInTheDocument();
     });
-    expect(screen.getByText("trained_5model_prm")).toBeInTheDocument();
-    expect(screen.getByText("74.0%")).toBeInTheDocument();
+    expect(screen.getByText("Real 5-Model PRM · live ast.parse()")).toBeInTheDocument();
     expect(screen.getByLabelText("Live AST Call-Graph Blast Radius")).toBeInTheDocument();
   });
 
-  it("switches to SWE-Agent Explorer and Science & Benchmarks tabs cleanly", async () => {
+  it("navigates across Agent Replays and Benchmarks views", async () => {
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
     render(<App />);
-    fireEvent.click(screen.getByText("2. SWE-Agent Explorer"));
+
+    fireEvent.click(screen.getByText("Agent Replays"));
     await waitFor(() => {
       expect(screen.getByText("django__django-10001")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Tokens saved: 4,200/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText(/3\. Science & Benchmarks/i));
+    fireEvent.click(screen.getByText("Benchmarks"));
     expect(screen.getByText("0.7378")).toBeInTheDocument();
     expect(screen.getByText("Foresight Tree Search (Full)")).toBeInTheDocument();
   });

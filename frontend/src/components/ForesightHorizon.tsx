@@ -12,22 +12,19 @@ interface PositionedNode {
   node: TreeNode;
   x: number;
   y: number;
-  lane: number;
 }
 
-const COLORS = {
-  golden: "#22c55e",
-  goldenStroke: "#f59e0b",
-  cutoff: "#ef4444",
-  blind: "#64748b",
-  neutral: "#58a6ff",
-};
-
-function branchStroke(node: TreeNode): string {
-  if (node.branch_type === "golden_path") return COLORS.golden;
-  if (node.branch_type === "cutoff_trap") return COLORS.cutoff;
-  if (node.branch_type === "blind_spot") return COLORS.blind;
-  return COLORS.neutral;
+function edgeStyle(node: TreeNode): { stroke: string; dash?: string; width: number } {
+  if (node.branch_type === "cutoff_trap") {
+    return { stroke: "#dc2626", dash: "5 4", width: 1.6 };
+  }
+  if (node.branch_type === "blind_spot") {
+    return { stroke: "#6e6e6e", dash: "2 3", width: 1.5 };
+  }
+  if (node.ground_truth_resolved) {
+    return { stroke: "#d4d4d4", width: 2.2 };
+  }
+  return { stroke: "#6e6e6e", width: 1.4 };
 }
 
 export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
@@ -38,53 +35,57 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
       rolloutIds.forEach((rid, idx) => laneOf.set(rid, idx));
 
       const visible = tree.nodes.filter((n) => n.step_idx <= maxVisibleStep);
-      const colSpacing = 128;
-      const laneSpacing = 88;
-      const padX = 68;
-      const padY = 58;
+      const colSpacing = 116;
+      const laneSpacing = 82;
+      const padX = 62;
+      const padY = 54;
 
-      const positioned: PositionedNode[] = visible.map((node) => {
-        const lane = laneOf.get(node.rollout_id) ?? 0;
-        return {
-          node,
-          x: padX + node.step_idx * colSpacing,
-          y: padY + lane * laneSpacing,
-          lane,
-        };
-      });
+      const positioned: PositionedNode[] = visible.map((node) => ({
+        node,
+        x: padX + node.step_idx * colSpacing,
+        y: padY + (laneOf.get(node.rollout_id) ?? 0) * laneSpacing,
+      }));
 
       const byId = new Map<string, PositionedNode>();
       positioned.forEach((p) => byId.set(p.node.node_id, p));
 
       const maxStep = Math.max(1, ...visible.map((n) => n.step_idx));
-      const width = Math.max(720, padX * 2 + maxStep * colSpacing + 40);
-      const height = Math.max(260, padY * 2 + Math.max(1, rolloutIds.length - 1) * laneSpacing + 40);
+      const width = Math.max(700, padX * 2 + maxStep * colSpacing + 40);
+      const height = Math.max(240, padY * 2 + Math.max(1, rolloutIds.length - 1) * laneSpacing + 40);
 
-      return { positioned, byId, rolloutIds, width, height, padX, colSpacing };
+      return { positioned, byId, width, height, padX, colSpacing };
     }, [tree, maxVisibleStep]);
 
     return (
-      <div className="card" style={{ overflowX: "auto" }}>
+      <div className="panel" style={{ overflowX: "auto" }}>
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            marginBottom: 10,
+            marginBottom: 12,
             flexWrap: "wrap",
-            gap: 8,
+            gap: 10,
           }}
         >
           <div>
-            <strong className="mono">{tree.instance_id}</strong>{" "}
-            <span style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
-              ({tree.repo} · {tree.num_rollouts} real rollouts)
+            <strong className="mono" style={{ color: "var(--ink-white)" }}>
+              {tree.instance_id}
+            </strong>{" "}
+            <span style={{ color: "var(--pencil-mid)", fontSize: "0.82rem" }}>
+              ({tree.repo} · {tree.num_rollouts} rollouts)
             </span>
           </div>
-          <div style={{ display: "flex", gap: 8, fontSize: "0.75rem" }}>
-            <span className="badge golden">Golden Path</span>
-            <span className="badge cutoff">Cut-Off Trap</span>
-            <span className="badge blind">Blind Spot (Fork)</span>
+          <div style={{ display: "flex", gap: 14, fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="fremen-dot" /> Passing Path
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="crimson-dot" /> Cut-Off Trap
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="pencil-dot" /> Blind Spot
+            </span>
           </div>
         </div>
 
@@ -93,9 +94,8 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
           aria-label={`Foresight branching tree for ${tree.instance_id}`}
           width={layout.width}
           height={layout.height}
-          style={{ display: "block", background: "#0b0e14", borderRadius: 6, border: "1px solid var(--border)" }}
+          style={{ display: "block", background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
         >
-          {/* Step column guides */}
           {Array.from({ length: maxVisibleStep + 1 }).map((_, stepIdx) => {
             const x = layout.padX + stepIdx * layout.colSpacing;
             return (
@@ -104,31 +104,29 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
                   x1={x}
                   y1={24}
                   x2={x}
-                  y2={layout.height - 16}
-                  stroke="#1f2630"
-                  strokeDasharray="3 4"
+                  y2={layout.height - 14}
+                  stroke="#242424"
+                  strokeDasharray="2 4"
                 />
                 <text
                   x={x}
                   y={16}
                   textAnchor="middle"
-                  fill="#8b949e"
-                  fontSize="11"
-                  fontFamily="var(--mono)"
+                  fill="#6e6e6e"
+                  fontSize="10"
+                  fontFamily="var(--font-mono)"
                 >
-                  Step {stepIdx + 1}
+                  S{stepIdx + 1}
                 </text>
               </g>
             );
           })}
 
-          {/* Edges connecting parent -> child */}
           {layout.positioned.map((pos) => {
             if (!pos.node.parent_id) return null;
             const parent = layout.byId.get(pos.node.parent_id);
             if (!parent) return null;
-            const color = branchStroke(pos.node);
-            const isCutoff = pos.node.branch_type === "cutoff_trap";
+            const st = edgeStyle(pos.node);
             const midX = (parent.x + pos.x) / 2;
             const d = `M ${parent.x} ${parent.y} C ${midX} ${parent.y}, ${midX} ${pos.y}, ${pos.x} ${pos.y}`;
             return (
@@ -136,20 +134,25 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
                 key={`edge-${pos.node.node_id}`}
                 d={d}
                 fill="none"
-                stroke={color}
-                strokeWidth={pos.node.branch_type === "golden_path" ? 3 : 2}
-                strokeDasharray={isCutoff ? "6 4" : undefined}
-                opacity={isCutoff ? 0.8 : 0.95}
+                stroke={st.stroke}
+                strokeWidth={st.width}
+                strokeDasharray={st.dash}
               />
             );
           })}
 
-          {/* Nodes with uncertainty halo for Blind Spots */}
           {layout.positioned.map((pos) => {
             const { node, x, y } = pos;
             const isSelected = node.node_id === selectedNodeId;
-            const color = branchStroke(node);
-            const haloRadius = 15 + Math.min(20, node.sigma * 80);
+            const isCutoff = node.branch_type === "cutoff_trap";
+            const isBlind = node.branch_type === "blind_spot";
+            const stroke = isSelected
+              ? "#1d6fff"
+              : isCutoff
+                ? "#dc2626"
+                : node.ground_truth_resolved
+                  ? "#ffffff"
+                  : "#6e6e6e";
 
             return (
               <g
@@ -159,30 +162,39 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
                 style={{ cursor: "pointer" }}
                 data-testid={`tree-node-${node.node_id}`}
               >
-                {node.branch_type === "blind_spot" && (
-                  <circle r={haloRadius} fill="rgba(100, 116, 139, 0.22)" stroke="#64748b" strokeDasharray="3 3" />
+                {isBlind && (
+                  <circle
+                    r={17 + Math.min(14, node.sigma * 60)}
+                    fill="none"
+                    stroke="#383838"
+                    strokeDasharray="2 3"
+                  />
                 )}
                 <circle
-                  r={isSelected ? 14 : 11}
-                  fill="#161b22"
-                  stroke={isSelected ? COLORS.goldenStroke : color}
-                  strokeWidth={isSelected ? 3.5 : 2.5}
+                  r={isSelected ? 13 : 10.5}
+                  fill="#0f0f0f"
+                  stroke={stroke}
+                  strokeWidth={isSelected ? 2.4 : 1.5}
+                  strokeDasharray={isCutoff ? "3 2" : undefined}
                 />
+                {node.ground_truth_resolved && (
+                  <circle cx={0} cy={-16} r={2.5} fill="#1d6fff" />
+                )}
                 <text
-                  y={4}
+                  y={3.5}
                   textAnchor="middle"
-                  fill="#e6edf3"
-                  fontSize="9.5"
-                  fontFamily="var(--mono)"
+                  fill="#e5e5e5"
+                  fontSize="9"
+                  fontFamily="var(--font-mono)"
                 >
                   {Math.round(node.p_pass * 100)}
                 </text>
                 <text
-                  y={25}
+                  y={23}
                   textAnchor="middle"
-                  fill="#8b949e"
-                  fontSize="9.5"
-                  fontFamily="var(--mono)"
+                  fill="#6e6e6e"
+                  fontSize="8.5"
+                  fontFamily="var(--font-mono)"
                 >
                   {node.gate_action}
                 </text>

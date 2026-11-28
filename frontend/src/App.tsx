@@ -12,21 +12,31 @@ import { BenchmarkPanel } from "./components/BenchmarkPanel";
 import { ForesightHorizon } from "./components/ForesightHorizon";
 import { LiveSandbox } from "./components/LiveSandbox";
 import { NodeInspector } from "./components/NodeInspector";
+import { OnboardingIntro } from "./components/OnboardingIntro";
 import { ReplayComparison } from "./components/ReplayComparison";
+import { SandwormCornerArt, SandwormMawMark } from "./components/ShaiHuludArt";
 
-type ActiveTab = "sandbox" | "explorer" | "benchmarks";
+type ActiveTab = "live" | "replays" | "benchmarks";
+
+const INTRO_KEY = "foresight_intro_seen";
 
 export default function App() {
-  const [tab, setTab] = useState<ActiveTab>("sandbox");
-  const [showHero, setShowHero] = useState(true);
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    try {
+      return !window.sessionStorage.getItem(INTRO_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const [tab, setTab] = useState<ActiveTab>("live");
   const [trajectories, setTrajectories] = useState<TrajectoryTree[]>([]);
   const [replays, setReplays] = useState<ReplayEntry[]>([]);
   const [benchmarks, setBenchmarks] = useState<BenchmarksResponse | null>(null);
   const [selectedIssueIdx, setSelectedIssueIdx] = useState(0);
   const [stepLimit, setStepLimit] = useState(10);
   const [selectedNode, setSelectedNode] = useState<TreeNode | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -53,6 +63,19 @@ export default function App() {
     };
   }, []);
 
+  const dismissIntro = () => {
+    try {
+      window.sessionStorage.setItem(INTRO_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    setShowIntro(false);
+  };
+
+  if (showIntro) {
+    return <OnboardingIntro onContinue={dismissIntro} />;
+  }
+
   const currentTree = trajectories[selectedIssueIdx] ?? null;
 
   const handleIssueChange = (idx: number) => {
@@ -65,162 +88,119 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <div>
-          <h1 className="brand-title">Execution-Grounded Foresight Engine</h1>
-          <p className="brand-sub">
-            Live Python AST Call-Graph Blast Radius · Trained 5-Model PRM · Additive Budget-Aware Backtracking
-          </p>
-        </div>
+    <div className="app-wrapper">
+      <SandwormCornerArt variant="workspace" />
 
-        <nav className="tab-nav" aria-label="Primary views">
-          <button
-            className={`tab-btn ${tab === "sandbox" ? "active" : ""}`}
-            onClick={() => setTab("sandbox")}
-          >
-            1. Live Foresight Sandbox
-          </button>
-          <button
-            className={`tab-btn ${tab === "explorer" ? "active" : ""}`}
-            onClick={() => setTab("explorer")}
-          >
-            2. SWE-Agent Explorer
-          </button>
-          <button
-            className={`tab-btn ${tab === "benchmarks" ? "active" : ""}`}
-            onClick={() => setTab("benchmarks")}
-          >
-            3. Science &amp; Benchmarks
-          </button>
-        </nav>
-      </header>
+      <header className="app-header">
+        <div className="app-header-inner">
+          <div className="header-brand">
+            <SandwormMawMark size={24} />
+            <span>Foresight Engine</span>
+          </div>
 
-      {showHero && (
-        <section className="hero-banner">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-            <div>
-              <p style={{ margin: 0, fontSize: "0.9rem" }}>
-                Evaluates proposed coding-agent edits <strong>before execution</strong> using live Python AST
-                call-graph blast radius and a calibrated 5-model Process Reward Model—vetoing risky edits,
-                backtracking when viability collapses, and forking only on uncertainty blind spots.
-              </p>
-              <div className="hero-steps mono">
-                <span>1. Pick or paste Python code &amp; diff</span>
-                <span>→</span>
-                <span>2. Adjust δ_veto / σ_fork thresholds</span>
-                <span>→</span>
-                <span>3. Watch Foresight VETO / FORK / COMMIT live</span>
-              </div>
-            </div>
+          <nav className="header-nav" aria-label="Primary navigation">
             <button
               type="button"
-              className="tab-btn"
-              style={{ padding: "4px 10px", fontSize: "0.75rem" }}
-              onClick={() => setShowHero(false)}
+              className={`nav-item ${tab === "live" ? "active" : ""}`}
+              onClick={() => setTab("live")}
             >
-              Hide
+              {tab === "live" && <span className="fremen-dot" />}
+              <span>Try It Live</span>
             </button>
-          </div>
-        </section>
-      )}
-
-      {tab === "sandbox" && <LiveSandbox />}
-
-      {tab === "explorer" && (
-        <div>
-          {loading && <div className="card">Loading real multi-rollout SWE-agent trajectories…</div>}
-          {error && (
-            <div className="card" style={{ borderColor: "var(--red)" }}>
-              {error}
-            </div>
-          )}
-          {!loading && !error && currentTree && (
-            <>
-              <div className="controls-row">
-                <label htmlFor="issue-select" style={{ fontSize: "0.875rem", color: "var(--muted)" }}>
-                  Held-out Bug:
-                </label>
-                <select
-                  id="issue-select"
-                  value={selectedIssueIdx}
-                  onChange={(e) => handleIssueChange(Number(e.target.value))}
-                >
-                  {trajectories.map((t, i) => (
-                    <option key={t.instance_id} value={i}>
-                      {t.instance_id} ({t.repo})
-                    </option>
-                  ))}
-                </select>
-
-                <label htmlFor="step-scrubber" style={{ fontSize: "0.875rem", color: "var(--muted)" }}>
-                  Timeline Scrubber: <strong className="mono">Step 1 → {stepLimit + 1}</strong>
-                </label>
-                <input
-                  id="step-scrubber"
-                  type="range"
-                  min={0}
-                  max={Math.max(0, currentTree.max_steps - 1)}
-                  value={stepLimit}
-                  onChange={(e) => setStepLimit(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="horizon-grid">
-                <ForesightHorizon
-                  tree={currentTree}
-                  maxVisibleStep={stepLimit}
-                  selectedNodeId={selectedNode?.node_id ?? null}
-                  onSelectNode={setSelectedNode}
-                />
-                <NodeInspector node={selectedNode} />
-              </div>
-
-              <div style={{ marginTop: 20 }}>
-                <h3 style={{ margin: "0 0 12px", fontSize: "1rem" }}>
-                  Side-by-Side Unsteered vs. Foresight-Steered Replay
-                </h3>
-                <ReplayComparison replays={replays} />
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === "benchmarks" && (
-        <div>
-          <BenchmarkPanel benchmarks={benchmarks} />
-          <div className="card" style={{ marginTop: 16, fontSize: "0.85rem", color: "var(--muted)" }}>
-            <strong>Full Reproducibility &amp; Workshop Paper:</strong>{" "}
-            <a
-              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/TECHNICAL_REPORT.md"
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "var(--gold)" }}
+            <button
+              type="button"
+              className={`nav-item ${tab === "replays" ? "active" : ""}`}
+              onClick={() => setTab("replays")}
             >
-              docs/TECHNICAL_REPORT.md
-            </a>{" "}
-            ·{" "}
-            <a
-              href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/ERROR_ANALYSIS.md"
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "var(--gold)" }}
+              {tab === "replays" && <span className="fremen-dot" />}
+              <span>Agent Replays</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${tab === "benchmarks" ? "active" : ""}`}
+              onClick={() => setTab("benchmarks")}
             >
-              docs/ERROR_ANALYSIS.md
-            </a>{" "}
-            ·{" "}
+              {tab === "benchmarks" && <span className="fremen-dot" />}
+              <span>Benchmarks</span>
+            </button>
+          </nav>
+
+          <div className="header-actions">
+            <button type="button" className="text-link-btn" onClick={() => setShowIntro(true)}>
+              Intro
+            </button>
             <a
               href="https://github.com/ConcreteSky/foresight-engine"
               target="_blank"
               rel="noreferrer"
-              style={{ color: "var(--gold)" }}
             >
-              GitHub Repository
+              GitHub ↗
             </a>
           </div>
         </div>
-      )}
+      </header>
+
+      <main className="app-main">
+        {tab === "live" && <LiveSandbox />}
+
+        {tab === "replays" && (
+          <div>
+            {loading && <div className="panel">Loading held-out SWE-agent trajectories…</div>}
+            {error && <div className="panel">{error}</div>}
+            {!loading && !error && currentTree && (
+              <>
+                <div className="controls-bar">
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <label htmlFor="issue-select" className="field-label" style={{ margin: 0 }}>
+                      Held-Out Bug
+                    </label>
+                    <select
+                      id="issue-select"
+                      value={selectedIssueIdx}
+                      onChange={(e) => handleIssueChange(Number(e.target.value))}
+                      style={{ width: "auto", minWidth: 260 }}
+                    >
+                      {trajectories.map((t, i) => (
+                        <option key={t.instance_id} value={i}>
+                          {t.instance_id} ({t.repo})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 260 }}>
+                    <label htmlFor="step-scrubber" className="field-label" style={{ margin: 0, whiteSpace: "nowrap" }}>
+                      Step 1 → {stepLimit + 1}
+                    </label>
+                    <input
+                      id="step-scrubber"
+                      type="range"
+                      min={0}
+                      max={Math.max(0, currentTree.max_steps - 1)}
+                      value={stepLimit}
+                      onChange={(e) => setStepLimit(Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+
+                <div className="horizon-layout">
+                  <ForesightHorizon
+                    tree={currentTree}
+                    maxVisibleStep={stepLimit}
+                    selectedNodeId={selectedNode?.node_id ?? null}
+                    onSelectNode={setSelectedNode}
+                  />
+                  <NodeInspector node={selectedNode} />
+                </div>
+
+                <ReplayComparison replays={replays} />
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === "benchmarks" && <BenchmarkPanel benchmarks={benchmarks} />}
+      </main>
     </div>
   );
 }

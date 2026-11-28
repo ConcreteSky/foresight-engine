@@ -3,7 +3,7 @@ export interface TreeNode {
   rollout_id: string;
   step_idx: number;
   parent_id: string | null;
-  branch_type: "golden_path" | "cutoff_trap" | "blind_spot" | "evaluated_path" | string;
+  branch_type: string;
   action_summary: string;
   p_pass: number;
   p_reg: number;
@@ -16,7 +16,7 @@ export interface TreeNode {
   test_diff_lines: number;
   ast_parse_ok: number;
   ruff_new_errors: number;
-  gate_action: "COMMIT" | "VETO" | "FORK" | string;
+  gate_action: string;
   ground_truth_resolved: boolean;
   diff_excerpt: string;
 }
@@ -94,23 +94,15 @@ export interface BenchmarksResponse {
     delta_veto: number;
     sigma_fork: number;
     veto_precision: number;
+    base_failure_rate?: number;
+    veto_recall_on_fail?: number;
+    false_veto_rate_on_pass?: number;
     fork_rate: number;
     risk_coverage_curve: Array<{
       coverage: number;
       selective_risk: number;
       max_sigma: number;
     }>;
-  };
-  training_report?: {
-    tabular_baseline?: {
-      overall_auroc: number;
-      overall_auroc_no_aux?: number;
-    };
-    neural_ensemble?: {
-      status: string;
-      overall_auroc?: number;
-      overall_auroc_no_aux?: number;
-    };
   };
   four_way_benchmark?: Record<string, PolicyBenchmarkSummary>;
   token_budget?: number;
@@ -121,7 +113,7 @@ export interface EvaluateRequestPayload {
   repo_files: Record<string, string>;
   proposed_diff: string;
   updated_files?: Record<string, string | null>;
-  prior_state?: {
+  prior_state: {
     step_idx: number;
     total_steps: number;
     tokens_rem_frac: number;
@@ -130,19 +122,18 @@ export interface EvaluateRequestPayload {
     prev_tests_ran: number;
     prog_score: number;
     thrash_ratio_prev: number;
-    prev_v_post: number;
+    v_post_prev: number;
   };
-  gating_cfg: {
+  gating: {
     delta_veto: number;
     sigma_fork: number;
     token_budget: number;
-    c_fork?: number;
   };
 }
 
 export interface EvaluateResponsePayload {
-  model_source: string;
   decision: "COMMIT" | "VETO" | "FORK" | string;
+  model_source: string;
   advantage: number;
   p_pass: number;
   p_reg: number;
@@ -151,8 +142,8 @@ export interface EvaluateResponsePayload {
   value_pre: number;
   sigma: number;
   member_values: number[];
-  blast_radius: number;
   ast_parse_ok: number;
+  call_graph_fan_in: number;
   cyclomatic_delta: number;
   source_diff_lines: number;
   test_diff_lines: number;
@@ -162,11 +153,11 @@ export interface EvaluateResponsePayload {
   impacted_files: string[];
   modified_files: string[];
   caller_edges: Array<{
-    caller_file: string;
-    target_file: string;
+    source: string;
+    target: string;
     symbol: string;
   }>;
-  rationale: string;
+  reason: string;
   backtrack_preview: string | null;
 }
 
@@ -174,8 +165,7 @@ export interface FetchPRDiffResponse {
   repo: string;
   pr_number: number;
   truncated: boolean;
-  source_files: string[];
-  test_files: string[];
+  files: string[];
   source_diff_lines: number;
   test_diff_lines: number;
   diff: string;

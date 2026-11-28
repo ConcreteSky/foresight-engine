@@ -176,7 +176,7 @@ def _extract_caller_edges(
                 key = (caller, mod_file, sym)
                 if key not in seen:
                     seen.add(key)
-                    edges.append({"caller_file": caller, "target_file": mod_file, "symbol": sym})
+                    edges.append({"source": caller, "target": mod_file, "symbol": sym})
     return edges[:60]
 
 
@@ -233,21 +233,21 @@ class TrajectoriesListResponse(BaseModel):
 
 
 class PriorStateInput(BaseModel):
-    step_idx: int = Field(default=3, ge=0, le=100)
-    total_steps: int = Field(default=15, ge=1, le=200)
-    tokens_rem_frac: float = Field(default=0.75, ge=0.0, le=1.0)
+    step_idx: int = Field(default=2, ge=0, le=100)
+    total_steps: int = Field(default=12, ge=1, le=200)
+    tokens_rem_frac: float = Field(default=0.8, ge=0.0, le=1.0)
     prev_exit_code: int = Field(default=0)
-    prev_test_pass_rate: float = Field(default=0.8, ge=0.0, le=1.0)
+    prev_test_pass_rate: float = Field(default=0.5, ge=0.0, le=1.0)
     prev_tests_ran: int = Field(default=1, ge=0, le=1)
     prog_score: float = Field(default=1.0, ge=0.0, le=3.0)
     thrash_ratio_prev: float = Field(default=0.0, ge=0.0, le=1.0)
-    prev_v_post: float = Field(default=0.32)
+    v_post_prev: float = Field(default=0.45)
 
 
 class GatingInput(BaseModel):
     delta_veto: float = Field(default=0.1032, ge=0.0, le=1.0)
     sigma_fork: float = Field(default=0.0253, ge=0.0, le=0.5)
-    token_budget: float = Field(default=30000.0, ge=0.0, le=200000.0)
+    token_budget: float = Field(default=40000.0, ge=0.0, le=200000.0)
     c_fork: float = Field(default=2500.0, ge=0.0, le=50000.0)
 
 
@@ -257,12 +257,12 @@ class EvaluateRequest(BaseModel):
     proposed_diff: str = Field(default="")
     updated_files: dict[str, str | None] = Field(default_factory=dict)
     prior_state: PriorStateInput = Field(default_factory=PriorStateInput)
-    gating_cfg: GatingInput = Field(default_factory=GatingInput)
+    gating: GatingInput = Field(default_factory=GatingInput)
 
 
 class EvaluateResponse(BaseModel):
-    model_source: str
     decision: str
+    model_source: str
     advantage: float
     p_pass: float
     p_reg: float
@@ -271,8 +271,8 @@ class EvaluateResponse(BaseModel):
     value_pre: float
     sigma: float
     member_values: list[float]
-    blast_radius: int
     ast_parse_ok: int
+    call_graph_fan_in: int
     cyclomatic_delta: int
     source_diff_lines: int
     test_diff_lines: int
@@ -282,7 +282,7 @@ class EvaluateResponse(BaseModel):
     impacted_files: list[str]
     modified_files: list[str]
     caller_edges: list[dict[str, str]]
-    rationale: str
+    reason: str
     backtrack_preview: str | None = None
 
 
@@ -432,15 +432,15 @@ def create_app() -> FastAPI:
         pred = m_pre.predict_one(rec)
 
         gcfg = GatingConfig(
-            delta_veto=req.gating_cfg.delta_veto,
-            sigma_fork=req.gating_cfg.sigma_fork,
-            c_fork=req.gating_cfg.c_fork,
+            delta_veto=req.gating.delta_veto,
+            sigma_fork=req.gating.sigma_fork,
+            c_fork=req.gating.c_fork,
         )
         gate = evaluate_pre_commit_gate(
             v_pre=pred.value,
-            v_post_prev=ps.prev_v_post,
+            v_post_prev=ps.v_post_prev,
             sigma=pred.sigma,
-            budget_rem=req.gating_cfg.token_budget,
+            budget_rem=req.gating.token_budget,
             cfg=gcfg,
         )
 
@@ -464,8 +464,8 @@ def create_app() -> FastAPI:
             )
 
         return EvaluateResponse(
-            model_source="trained_5model_prm",
             decision=gate.action,
+            model_source="pure_python_loro_ensemble",
             advantage=gate.advantage,
             p_pass=pred.p_pass,
             p_reg=pred.p_reg,
@@ -474,8 +474,8 @@ def create_app() -> FastAPI:
             value_pre=pred.value,
             sigma=pred.sigma,
             member_values=list(pred.member_values),
-            blast_radius=blast.call_graph_fan_in,
             ast_parse_ok=blast.ast_parse_ok,
+            call_graph_fan_in=blast.call_graph_fan_in,
             cyclomatic_delta=blast.cyclomatic_delta,
             source_diff_lines=src_lines,
             test_diff_lines=test_lines,
@@ -485,7 +485,7 @@ def create_app() -> FastAPI:
             impacted_files=list(blast.impacted_files),
             modified_files=sorted(modified_paths),
             caller_edges=caller_edges,
-            rationale=gate.reason,
+            reason=gate.reason,
             backtrack_preview=bt_preview,
         )
 
@@ -629,7 +629,7 @@ def create_app() -> FastAPI:
             prev_exit = step.post_exit_code
 
         return {
-            "model_source": "trained_5model_prm",
+            "model_source": "pure_python_loro_ensemble",
             "budget_remaining": round(ctrl.budget_rem, 1),
             "total_vetoes": ctrl.total_vetoes,
             "total_forks": ctrl.total_forks,
@@ -643,8 +643,11 @@ def create_app() -> FastAPI:
         m = _GITHUB_PR_RE.match(url)
         if not m:
             raise HTTPException(
-                status_code=400,
-                detail="Enter a valid public GitHub PR URL: https://github.com/<owner>/<repo>/pull/<number>",
+                status_code=422,
+                detail=(
+                    "Enter a valid public GitHub PR URL (https://github.com/<owner>/<repo>/pull/<number>) "
+                    "or paste the unified diff directly."
+                ),
             )
         owner, repo, pr_num = m.group(1), m.group(2), m.group(3)
         diff_url = f"https://github.com/{owner}/{repo}/pull/{pr_num}.diff"
@@ -655,24 +658,24 @@ def create_app() -> FastAPI:
         try:
             with urllib.request.urlopen(http_req, timeout=5.0) as resp:
                 raw = resp.read(_MAX_PAYLOAD_BYTES + 1)
-        except urllib.error.HTTPError as exc:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
             raise HTTPException(
-                status_code=502,
-                detail=f"GitHub returned HTTP {exc.code} (PR may be private, missing, or rate-limited).",
-            ) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise HTTPException(
-                status_code=504,
-                detail="Timed out or could not reach GitHub for this PR diff.",
+                status_code=422,
+                detail=(
+                    "Could not fetch PR diff from GitHub (private, rate-limited, or timed out). "
+                    "Please paste the unified diff directly into the editor."
+                ),
             ) from exc
 
         truncated = len(raw) > _MAX_PAYLOAD_BYTES
         diff_text = raw[:_MAX_PAYLOAD_BYTES].decode("utf-8", errors="ignore")
         metrics = split_source_and_test_diff(diff_text)
+        all_files = sorted(set(metrics.source_files) | set(metrics.test_files))
         return {
             "repo": f"{owner}/{repo}",
             "pr_number": int(pr_num),
             "truncated": truncated,
+            "files": all_files,
             "source_files": list(metrics.source_files),
             "test_files": list(metrics.test_files),
             "source_diff_lines": metrics.source_diff_lines,
