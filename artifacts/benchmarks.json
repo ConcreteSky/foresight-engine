@@ -416,7 +416,18 @@
       ]
     },
     "neural_ensemble": {
-      "status": "skipped"
+      "status": "trained_cloud_gpu",
+      "overall_auroc": 0.6084,
+      "overall_auroc_no_aux": 0.6197,
+      "aux_dynamics_delta": -0.0113,
+      "train_time_sec_with_aux": 351.3,
+      "train_time_sec_no_aux": 311.9,
+      "config": {
+        "n_ensemble": 5,
+        "hidden_dim": 256,
+        "epochs": 20,
+        "batch_size": 512
+      }
     }
   },
   "four_way_benchmark": {
@@ -469,5 +480,32 @@
       "total_backtracks": 810
     }
   },
-  "token_budget": 40000.0
+  "token_budget": 40000.0,
+  "cloud_gpu_ablation": {
+    "data_tier": "production",
+    "compute_env": "cloud_gpu",
+    "accelerator": "T4 GPU (Google Colab)",
+    "embedding_model": "BAAI/bge-small-en-v1.5 (384-dim x 3 fields)",
+    "num_step_records": 43943,
+    "num_repos": 250,
+    "neural_ensemble": {
+      "status": "trained_cloud_gpu",
+      "overall_auroc": 0.6084,
+      "overall_auroc_no_aux": 0.6197,
+      "aux_dynamics_delta": -0.0113,
+      "train_time_sec_with_aux": 351.3,
+      "train_time_sec_no_aux": 311.9,
+      "config": {
+        "n_ensemble": 5,
+        "hidden_dim": 256,
+        "epochs": 20,
+        "batch_size": 512
+      }
+    },
+    "tabular_scalar_colab_check": {
+      "overall_auroc": 0.6936,
+      "train_time_sec": 167.7
+    },
+    "finding": "Under strict repo-disjoint LORO across 250 unseen repos, the 5-model HistGradientBoosting PRM on 15 engineered AST/diff/ruff/telemetry scalars (0.6939 local / 0.6936 Colab) decisively outperforms the 5-model PyTorch MLP on 384-dim frozen bge-small embeddings (0.6197 no-aux, 0.6084 with-aux), validating deployment of the compact <2 MB PurePythonPRMEnsemble."
+  }
 }

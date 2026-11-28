@@ -20,7 +20,7 @@ In v2.0, we eliminated future trajectory-length leakage (`step_frac` now divides
 | **False-Veto Rate on Passing/Resolved Steps** | `0.00%` | **`4.26%`** | **REPORTED** |
 | **Calibrated Worktree Fork Rate** | `14.99%` | **`14.99%`** ($\delta=0.0455, \sigma=0.0222$) | **PASS** |
 | **ECE (Before → After Platt Calibration)** | `0.0259 → 0.0095` | **`0.0131 → 0.0064`** | **PASS** |
-| 5-Model PyTorch + Full 384-d `bge-small` (`cloud_gpu`) | _Pending_ | _Ready in `notebooks/train_colab.ipynb`_ | **READY FOR COLAB** |
+| 5-Model PyTorch + Full 384-d `bge-small` (`cloud_gpu`, T4) | _Pending_ | **`0.6197` (No Aux) / `0.6084` (With Aux)** | **COMPLETED ON COLAB T4** |
 
 ### Per-Fold Cross-Repo AUROC Breakdown (250 Repos, v2.0 Leak-Free)
 | Repo-Disjoint Fold | Held-Out AUROC |

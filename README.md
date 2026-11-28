@@ -60,7 +60,8 @@ Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 di
 ### Gate 0A — Cross-Repo LORO Calibration (v1.1 → v2.0 Leak-Free)
 | Metric | v1.1 (had length confound) | **v2.0 (Strictly Leak-Free)** |
 | :--- | :---: | :---: |
-| Overall Cross-Repo AUROC (250 repos, zero overlap) | `0.7378` | **`0.6939`** *(peak fold `0.7759`, `tobymao/sqlglot` `0.9094`)* |
+| **CPU Tabular 5-Model LORO AUROC (15 engineered scalars)** | `0.7378` | **`0.6939`** *(peak fold `0.7759`, `tobymao/sqlglot` `0.9094`)* |
+| **Colab T4 GPU 5-Model PyTorch + 384-d `bge-small` (No Aux / With Aux)** | _Pending_ | **`0.6197`** / **`0.6084`** *(Aux $\Delta = -0.0113$; proves tabular scalars generalize better cross-repo)* |
 | Calibrated Veto Precision / Base Failure Rate | `100.0%` / `94.14%` | **`98.69%`** / `94.18%` |
 | Veto Recall on Failing Steps / False-Veto Rate | `9.59%` / `0.00%` | **`19.91%`** / **`4.26%`** |
 | Worktree Fork Rate / Thresholds | `14.99%` ($\delta=0.1032, \sigma=0.0253$) | **`14.99%`** ($\delta=0.0455, \sigma=0.0222$) |
