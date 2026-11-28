@@ -19,6 +19,7 @@ import { SandwormBackdrop, SandwormMawMark } from "./components/ShaiHuludArt";
 type ActiveTab = "live" | "replays" | "benchmarks";
 
 const INTRO_KEY = "foresight_intro_seen";
+const HINT_KEY = "foresight_start_hint_dismissed";
 
 export default function App() {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
@@ -26,6 +27,13 @@ export default function App() {
       return !window.sessionStorage.getItem(INTRO_KEY);
     } catch {
       return false;
+    }
+  });
+  const [showStartHint, setShowStartHint] = useState<boolean>(() => {
+    try {
+      return !window.sessionStorage.getItem(HINT_KEY);
+    } catch {
+      return true;
     }
   });
   const [tab, setTab] = useState<ActiveTab>("live");
@@ -70,6 +78,15 @@ export default function App() {
       // ignore storage errors
     }
     setShowIntro(false);
+  };
+
+  const dismissStartHint = () => {
+    try {
+      window.sessionStorage.setItem(HINT_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    setShowStartHint(false);
   };
 
   if (showIntro) {
@@ -139,6 +156,26 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {showStartHint && (
+        <div className="first-run-bar" role="status" data-testid="first-run-bar">
+          <div className="first-run-bar-inner">
+            <span>
+              <span className="fremen-dot" style={{ marginRight: 8 }} />
+              Start here: Drop a local Python folder, paste any public GitHub PR URL, or pick a real
+              SWE-bench PR — then hit <strong>Run Foresight</strong>.
+            </span>
+            <button
+              type="button"
+              className="first-run-dismiss"
+              aria-label="Dismiss quick start tip"
+              onClick={dismissStartHint}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="app-main">
         {tab === "live" && <LiveSandbox trajectories={trajectories} />}

@@ -478,3 +478,42 @@ def test_byok_generate_branches_and_key_redaction(monkeypatch) -> None:
         )
     assert exc.value.status_code == 422
     assert secret_key not in str(exc.value.detail)
+
+
+def test_post_index_repo_top_risky_symbols_and_limit() -> None:
+    """Verify POST /api/index-repo ranks top 5 riskiest symbols and enforces 413 payload limit."""
+    import pytest
+    from fastapi import HTTPException
+
+    from foresight.api import IndexRepoRequest
+
+    app = create_app()
+    idx_ep = _get_route_endpoint(app, "/api/index-repo")
+
+    repo_files = {
+        "core.py": (
+            "def hot_fn(x):\n"
+            "    if x > 0:\n"
+            "        return x + 1\n"
+            "    return 0\n"
+            "def cold_fn(y):\n"
+            "    return y\n"
+        ),
+        "a.py": "from core import hot_fn\ndef fa():\n    return hot_fn(1)\n",
+        "b.py": "from core import hot_fn\ndef fb():\n    return hot_fn(2)\n",
+        "c.py": "from core import hot_fn\ndef fc():\n    return hot_fn(3)\n",
+    }
+    res = idx_ep(IndexRepoRequest(repo_files=repo_files))
+    assert res["files_indexed"] == 4
+    top = res["top_risky_symbols"]
+    assert 1 <= len(top) <= 5
+    assert top[0]["symbol"] == "hot_fn"
+    assert top[0]["file"] == "core.py"
+    assert top[0]["caller_count"] == 3
+    assert set(top[0]["callers"]) == {"a.py", "b.py", "c.py"}
+    assert top[0]["complexity"] >= 2
+
+    # Payload limit (> 400 KB) raises HTTP 413
+    with pytest.raises(HTTPException) as exc:
+        idx_ep(IndexRepoRequest(repo_files={"big.py": "x = 1\n" * 90000}))
+    assert exc.value.status_code == 413

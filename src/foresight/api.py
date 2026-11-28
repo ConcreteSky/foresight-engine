@@ -408,6 +408,35 @@ class LoadGitHubProjectRequest(BaseModel):
     url: str
 
 
+class IndexRepoRequest(BaseModel):
+    repo_files: dict[str, str] = Field(default_factory=dict)
+
+
+def _compute_top_risky_symbols(graph: ASTCallGraph, limit: int = 5) -> tuple[list[dict[str, Any]], int]:
+    """Return (top_risky_symbols, total_qualified_edges) sorted by (caller_count DESC, complexity DESC)."""
+    items: list[dict[str, Any]] = []
+    total_edges = 0
+    for rel, summary in graph.files.items():
+        file_edges = graph.caller_edges_for({rel}, set(summary.defined_symbols))
+        total_edges += len(file_edges)
+        by_sym: dict[str, set[str]] = {}
+        for e in file_edges:
+            by_sym.setdefault(e["symbol"], set()).add(e["source"])
+        for sym in summary.defined_symbols:
+            callers = sorted(by_sym.get(sym, ()))
+            items.append(
+                {
+                    "symbol": sym,
+                    "file": rel,
+                    "caller_count": len(callers),
+                    "callers": callers,
+                    "complexity": summary.cyclomatic_complexity,
+                }
+            )
+    items.sort(key=lambda x: (-int(x["caller_count"]), -int(x["complexity"]), str(x["file"]), str(x["symbol"])))
+    return items[:limit], total_edges
+
+
 class BacktrackInput(BaseModel):
     gamma_fail: float = Field(default=0.25, ge=0.0, le=1.0)
     delta_hyst: float = Field(default=0.06, ge=0.0, le=0.5)
@@ -1222,17 +1251,12 @@ def create_app() -> FastAPI:
             )
 
         graph = ASTCallGraph.from_sources(fetched_files, repo=f"{owner}/{repo}")
-        sym_fan: list[dict[str, Any]] = []
-        total_qualified_edges = 0
-        for rel, summary in graph.files.items():
-            file_edges = graph.caller_edges_for({rel}, set(summary.defined_symbols))
-            total_qualified_edges += len(file_edges)
-            by_sym: dict[str, set[str]] = {}
-            for e in file_edges:
-                by_sym.setdefault(e["symbol"], set()).add(e["source"])
-            for sym, callers in by_sym.items():
-                sym_fan.append({"symbol": sym, "file": rel, "fan_in": len(callers)})
-        sym_fan.sort(key=lambda x: x["fan_in"], reverse=True)
+        top_risky, total_qualified_edges = _compute_top_risky_symbols(graph, limit=5)
+        sym_fan = [
+            {"symbol": x["symbol"], "file": x["file"], "fan_in": x["caller_count"]}
+            for x in top_risky
+            if x["caller_count"] > 0
+        ]
 
         return {
             "repo": f"{owner}/{repo}",
@@ -1241,10 +1265,27 @@ def create_app() -> FastAPI:
             "diff": diff_text,
             "total_files_indexed": len(fetched_files),
             "top_high_fan_in_symbols": sym_fan[:10],
+            "top_risky_symbols": top_risky,
             "ast_summary": {
                 "parsed_files": len(graph.files),
                 "total_defined_symbols": sum(len(s.defined_symbols) for s in graph.files.values()),
                 "cross_file_edges": total_qualified_edges,
+            },
+        }
+
+    @app.post("/api/index-repo")
+    def index_repo(req: IndexRepoRequest) -> dict[str, Any]:
+        """Instant Blast-Radius X-Ray: index local Python files and rank top 5 riskiest symbols."""
+        _validate_payload_limits(req.repo_files, {}, "", "")
+        graph = ASTCallGraph.from_sources(req.repo_files)
+        top_risky, total_edges = _compute_top_risky_symbols(graph, limit=5)
+        return {
+            "files_indexed": len(req.repo_files),
+            "top_risky_symbols": top_risky,
+            "ast_summary": {
+                "parsed_files": len(graph.files),
+                "total_defined_symbols": sum(len(s.defined_symbols) for s in graph.files.values()),
+                "cross_file_edges": total_edges,
             },
         }
 

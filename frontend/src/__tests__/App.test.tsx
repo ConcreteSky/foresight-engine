@@ -204,9 +204,19 @@ describe("Foresight Engine Real Branching Product UI", () => {
     );
   });
 
-  it("shows OnboardingIntro, enters Try It Live, and executes explicit Run Foresight branching", async () => {
+  it("shows OnboardingIntro, first-run bar, X-Ray, and executes explicit Run Foresight branching", async () => {
     render(<App />);
     fireEvent.click(screen.getByText("Continue to Engine →"));
+
+    // Quiet dismissible first-run bar + Blast-Radius X-Ray + Plain-English Gating Modes
+    expect(screen.getByTestId("first-run-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("blast-radius-xray")).toBeInTheDocument();
+    expect(screen.getByText("Strict")).toBeInTheDocument();
+    expect(screen.getByText("Calibrated")).toBeInTheDocument();
+    expect(screen.getByText("Permissive")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Dismiss quick start tip"));
+    expect(screen.queryByTestId("first-run-bar")).not.toBeInTheDocument();
 
     // Must NOT auto-run silently before user clicks Run Foresight
     expect(screen.queryByTestId("run-delta-bar")).not.toBeInTheDocument();
@@ -216,6 +226,8 @@ describe("Foresight Engine Real Branching Product UI", () => {
       expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
     });
     expect(screen.getByLabelText("Live Multi-Branch Foresight Tree")).toBeInTheDocument();
+    expect(screen.getByLabelText("Live Interactive AST Call Graph")).toBeInTheDocument();
+    expect(screen.getByText("Copy GitHub PR Check")).toBeInTheDocument();
     expect(screen.getByTestId("branch-node-b1_s1")).toBeInTheDocument();
   });
 

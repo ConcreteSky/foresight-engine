@@ -199,6 +199,24 @@ export async function fetchPRDiff(prUrl: string): Promise<FetchPRDiffResponse> {
   return res.json();
 }
 
+export interface RiskySymbolEntry {
+  symbol: string;
+  file: string;
+  caller_count: number;
+  callers: string[];
+  complexity: number;
+}
+
+export interface IndexRepoResponse {
+  files_indexed: number;
+  top_risky_symbols: RiskySymbolEntry[];
+  ast_summary: {
+    parsed_files: number;
+    total_defined_symbols: number;
+    cross_file_edges: number;
+  };
+}
+
 export interface LoadGitHubProjectResponse {
   repo: string;
   pr_number: number | null;
@@ -206,11 +224,27 @@ export interface LoadGitHubProjectResponse {
   diff: string;
   total_files_indexed: number;
   top_high_fan_in_symbols: Array<{ symbol: string; file: string; fan_in: number }>;
+  top_risky_symbols?: RiskySymbolEntry[];
   ast_summary: {
     parsed_files: number;
     total_defined_symbols: number;
     cross_file_edges: number;
   };
+}
+
+export async function indexRepoFiles(
+  repoFiles: Record<string, string>
+): Promise<IndexRepoResponse> {
+  const res = await fetch("/api/index-repo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repo_files: repoFiles }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `Repo indexing failed (${res.status})`);
+  }
+  return res.json();
 }
 
 export interface BranchTreeNode {
