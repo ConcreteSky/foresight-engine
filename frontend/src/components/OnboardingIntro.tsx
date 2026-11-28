@@ -1,5 +1,5 @@
 import React from "react";
-import { SandwormCornerArt, SandwormMawMark } from "./ShaiHuludArt";
+import { SandwormBackdrop, SandwormMawMark } from "./ShaiHuludArt";
 
 interface OnboardingIntroProps {
   onContinue: () => void;
@@ -8,7 +8,7 @@ interface OnboardingIntroProps {
 export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue }) => {
   return (
     <div className="intro-screen">
-      <SandwormCornerArt variant="intro" />
+      <SandwormBackdrop variant="intro" />
       <main className="intro-content">
         <SandwormMawMark size={156} />
         <h1 className="intro-title">Foresight Engine</h1>

@@ -199,6 +199,121 @@ export async function fetchPRDiff(prUrl: string): Promise<FetchPRDiffResponse> {
   return res.json();
 }
 
+export interface LoadGitHubProjectResponse {
+  repo: string;
+  pr_number: number | null;
+  files: Record<string, string>;
+  diff: string;
+  total_files_indexed: number;
+  top_high_fan_in_symbols: Array<{ symbol: string; file: string; fan_in: number }>;
+  ast_summary: {
+    parsed_files: number;
+    total_defined_symbols: number;
+    cross_file_edges: number;
+  };
+}
+
+export interface BranchTreeNode {
+  node_id: string;
+  branch_id: string;
+  branch_label: string;
+  step_idx: number;
+  parent_id: string | null;
+  action_summary: string;
+  gate_action: string;
+  branch_type: string;
+  p_pass: number;
+  p_reg: number;
+  q_hygiene: number;
+  value_pre: number;
+  value_post: number;
+  sigma: number;
+  v_retry: number | null;
+  backtracked_to: string | null;
+  call_graph_fan_in: number;
+  source_diff_lines: number;
+  test_diff_lines: number;
+  ast_parse_ok: number;
+  impacted_files: string[];
+  reason: string;
+  backtrack_summary: string | null;
+}
+
+export interface BranchForesightRequestPayload {
+  issue_description: string;
+  repo_files: Record<string, string>;
+  proposed_diff: string;
+  gating: {
+    delta_veto: number;
+    sigma_fork: number;
+    token_budget: number;
+  };
+  backtrack: {
+    gamma_fail: number;
+    delta_hyst: number;
+    n_max: number;
+  };
+  custom_next_steps?: Array<{
+    parent_node_id: string;
+    action_summary: string;
+    proposed_diff: string;
+  }>;
+}
+
+export interface BranchForesightResponsePayload {
+  model_source: string;
+  elapsed_ms: number;
+  ast_parse_ok: number;
+  call_graph_fan_in: number;
+  touched_symbols: string[];
+  impacted_files: string[];
+  modified_files: string[];
+  caller_edges: Array<{ source: string; target: string; symbol: string }>;
+  tree_nodes: BranchTreeNode[];
+  tree_edges: Array<{ source: string; target: string; kind: string }>;
+  summary: {
+    recommended_branch: string;
+    branch1_decision: string;
+    branch2_decision: string;
+    branch3_decision: string;
+    vetoes: number;
+    forks: number;
+    backtracks: number;
+    estimated_tokens_saved: number;
+    ast_callers_impacted: number;
+    files_indexed: number;
+  };
+  backtrack_summaries: string[];
+}
+
+export async function loadGitHubProject(url: string): Promise<LoadGitHubProjectResponse> {
+  const res = await fetch("/api/load-github-project", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `GitHub project load failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function runBranchForesight(
+  payload: BranchForesightRequestPayload
+): Promise<BranchForesightResponsePayload> {
+  const res = await fetch("/api/branch-foresight", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `Branch evaluation failed (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchTrajectories(): Promise<TrajectoriesResponse> {
   const res = await fetch("/api/trajectories");
   if (!res.ok) throw new Error(`Failed to fetch trajectories (${res.status})`);

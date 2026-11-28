@@ -6,8 +6,8 @@ interface SandwormMawMarkProps {
 
 /**
  * Front-facing 2D pen-and-ink circular sandworm maw mark:
- * organic irregular outer ring, 56 fine radiating inward ink teeth of varying lengths,
- * stark #080808 center void, and a single pinpoint 2.5px Fremen Eye Blue (#1d6fff) core dot.
+ * organic irregular outer ring, 56 fine radiating inward ink teeth,
+ * Discord dark-gray (#1e1f22) center void, and a single pinpoint 2.5px Fremen blue (#1d6fff) core dot.
  */
 export const SandwormMawMark: React.FC<SandwormMawMarkProps> = React.memo(({ size = 24 }) => {
   const spines = useMemo(() => {
@@ -25,7 +25,6 @@ export const SandwormMawMark: React.FC<SandwormMawMarkProps> = React.memo(({ siz
 
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
-      // Deterministic organic length variation (no Math.random so SSR/tests are stable)
       const harmonic =
         Math.sin(i * 3.7) * 2.4 + Math.cos(i * 7.1) * 1.8 + (i % 2 === 0 ? 2.2 : -1.5);
       const outerR = 44.5 + Math.sin(i * 2.3) * 1.1;
@@ -35,7 +34,7 @@ export const SandwormMawMark: React.FC<SandwormMawMarkProps> = React.memo(({ siz
         y1: cy + Math.sin(angle) * outerR,
         x2: cx + Math.cos(angle) * innerR,
         y2: cy + Math.sin(angle) * innerR,
-        stroke: i % 3 === 0 ? "#d4d4d4" : "#6e6e6e",
+        stroke: i % 3 === 0 ? "#dbdee1" : "#80848e",
         width: i % 4 === 0 ? 1.05 : 0.72,
       });
     }
@@ -50,16 +49,14 @@ export const SandwormMawMark: React.FC<SandwormMawMarkProps> = React.memo(({ siz
       aria-hidden="true"
       style={{ display: "block", flexShrink: 0 }}
     >
-      {/* Organic slightly irregular outer pen ring */}
       <path
         d="M 50 4.5 C 75.5 4.2, 95.8 24.1, 95.3 50.2 C 94.9 75.8, 75.1 95.6, 49.8 95.4 C 24.2 95.2, 4.4 75.4, 4.7 49.9 C 5.0 24.5, 24.6 4.8, 50 4.5 Z"
-        fill="#080808"
-        stroke="#a3a3a3"
+        fill="#1e1f22"
+        stroke="#b5bac1"
         strokeWidth={1.2}
       />
-      <circle cx={50} cy={50} r={41.2} fill="none" stroke="#383838" strokeWidth={0.7} />
+      <circle cx={50} cy={50} r={41.2} fill="none" stroke="#4e5058" strokeWidth={0.75} />
 
-      {/* 56 fine radiating inward ink teeth */}
       {spines.map((s, idx) => (
         <line
           key={idx}
@@ -73,103 +70,81 @@ export const SandwormMawMark: React.FC<SandwormMawMarkProps> = React.memo(({ siz
         />
       ))}
 
-      {/* Stark ink void + single pinpoint Fremen blue dot */}
-      <circle cx={50} cy={50} r={14.2} fill="#080808" />
+      <circle cx={50} cy={50} r={14.2} fill="#1e1f22" />
       <circle cx={50} cy={50} r={2.5} fill="#1d6fff" />
     </svg>
   );
 });
 
-interface SandwormCornerArtProps {
-  variant: "intro" | "workspace";
+interface SandwormBackdropProps {
+  variant?: "intro" | "workspace";
 }
 
 /**
- * Minimalist 2D pen-and-ink side-profile curving segmented sandworms arching subtly
- * out of the bottom-left and top-right corners (pointer-events: none; z-index: 0).
+ * Full-span 2D pen-and-ink segmented sandworm undulating smoothly in a sweeping S-curve
+ * from the far left edge across the lower/middle backdrop to the far right edge.
  */
-export const SandwormCornerArt: React.FC<SandwormCornerArtProps> = React.memo(({ variant }) => {
-  const opacity = variant === "intro" ? 0.14 : 0.08;
-  const ridgeIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ variant = "workspace" }) => {
+  const opacity = variant === "intro" ? 0.14 : 0.11;
+
+  const segments = useMemo(() => {
+    const count = 44;
+    const pts: Array<{ x: number; y: number; r: number; angle: number; idx: number }> = [];
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const x = -40 + t * 1680;
+      const y = 310 + Math.sin(t * Math.PI * 2.15 - 0.5) * 118 + Math.cos(t * Math.PI * 1.1) * 24;
+      const dy =
+        Math.cos(t * Math.PI * 2.15 - 0.5) * 118 * (Math.PI * 2.15) -
+        Math.sin(t * Math.PI * 1.1) * 24 * (Math.PI * 1.1);
+      const angle = (Math.atan2(dy / 1680, 1) * 180) / Math.PI;
+      // Gently tapers toward the far ends, thickest through the sweeping mid-arch
+      const r = 34 + Math.sin(t * Math.PI) * 32;
+      pts.push({ x, y, r, angle, idx: i });
+    }
+    return pts;
+  }, []);
 
   return (
-    <div className="corner-art-layer" aria-hidden="true" style={{ opacity }}>
-      {/* Bottom-left arching segmented sandworm */}
-      <svg
-        width="440"
-        height="340"
-        viewBox="0 0 440 340"
-        style={{ position: "absolute", left: -12, bottom: -14 }}
-      >
-        {/* Outer body silhouette */}
+    <div className="worm-backdrop-layer" aria-hidden="true" style={{ opacity }}>
+      <svg className="worm-backdrop-svg" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMax slice">
+        {/* Upper and lower continuous graphite silhouette contours */}
         <path
-          d="M -10 350 C 18 220, 96 122, 232 96 C 288 85, 344 98, 376 124 C 344 162, 294 188, 240 202 C 154 224, 98 278, 86 355"
+          d="M -40 270 C 220 120, 480 120, 760 250 C 1040 380, 1320 390, 1640 220"
           fill="none"
-          stroke="#8a8a8a"
+          stroke="#80848e"
           strokeWidth="1.25"
         />
         <path
-          d="M 14 352 C 42 238, 112 146, 236 120 C 284 110, 328 119, 356 138"
+          d="M -40 365 C 220 225, 480 235, 760 365 C 1040 495, 1320 490, 1640 315"
           fill="none"
-          stroke="#525252"
-          strokeWidth="0.85"
-          strokeDasharray="3 4"
+          stroke="#5c5f66"
+          strokeWidth="1.15"
         />
-        {/* Concentric ribbed segment ridge arcs */}
-        {ridgeIndices.map((i) => {
-          const t = i / 11;
-          const x = 18 + t * 310;
-          const y = 328 - Math.sin(t * Math.PI * 0.72) * 208;
-          const rx = 34 - t * 14;
-          const ry = 52 - t * 20;
-          const rot = -58 + t * 76;
-          return (
-            <g key={`bl-${i}`} transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${rot.toFixed(1)})`}>
-              <path
-                d={`M ${-rx} 0 A ${rx} ${ry} 0 0 1 ${rx} 0`}
-                fill="none"
-                stroke={i % 2 === 0 ? "#8a8a8a" : "#525252"}
-                strokeWidth={i % 2 === 0 ? 1.1 : 0.75}
-              />
-              <circle cx={0} cy={-ry * 0.45} r={0.9} fill="#8a8a8a" />
-              <circle cx={-rx * 0.4} cy={-ry * 0.25} r={0.75} fill="#525252" />
-            </g>
-          );
-        })}
-      </svg>
-
-      {/* Top-right arching segmented sandworm */}
-      <svg
-        width="400"
-        height="300"
-        viewBox="0 0 400 300"
-        style={{ position: "absolute", right: -16, top: -12 }}
-      >
         <path
-          d="M 412 -10 C 378 96, 304 176, 174 198 C 122 206, 74 192, 46 168 C 76 132, 122 108, 174 96 C 254 78, 306 38, 322 -12"
+          d="M -40 318 C 220 172, 480 178, 760 308 C 1040 438, 1320 440, 1640 268"
           fill="none"
-          stroke="#8a8a8a"
-          strokeWidth="1.2"
+          stroke="#5c5f66"
+          strokeWidth="0.75"
+          strokeDasharray="4 6"
         />
-        {ridgeIndices.slice(0, 10).map((i) => {
-          const t = i / 9;
-          const x = 370 - t * 285;
-          const y = 18 + Math.sin(t * Math.PI * 0.72) * 158;
-          const rx = 28 - t * 11;
-          const ry = 44 - t * 16;
-          const rot = 122 - t * 74;
-          return (
-            <g key={`tr-${i}`} transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${rot.toFixed(1)})`}>
-              <path
-                d={`M ${-rx} 0 A ${rx} ${ry} 0 0 1 ${rx} 0`}
-                fill="none"
-                stroke={i % 2 === 0 ? "#8a8a8a" : "#525252"}
-                strokeWidth={i % 2 === 0 ? 1.05 : 0.7}
-              />
-              <circle cx={0} cy={-ry * 0.4} r={0.85} fill="#8a8a8a" />
-            </g>
-          );
-        })}
+
+        {/* Ribbed pen-and-ink segment arcs & stipple shading */}
+        {segments.map((seg) => (
+          <g
+            key={seg.idx}
+            transform={`translate(${seg.x.toFixed(1)}, ${seg.y.toFixed(1)}) rotate(${seg.angle.toFixed(1)})`}
+          >
+            <path
+              d={`M 0 ${(-seg.r).toFixed(1)} C ${(seg.r * 0.42).toFixed(1)} ${(-seg.r * 0.5).toFixed(1)}, ${(seg.r * 0.42).toFixed(1)} ${(seg.r * 0.5).toFixed(1)}, 0 ${seg.r.toFixed(1)}`}
+              fill="none"
+              stroke={seg.idx % 2 === 0 ? "#80848e" : "#5c5f66"}
+              strokeWidth={seg.idx % 3 === 0 ? 1.15 : 0.8}
+            />
+            <circle cx={seg.r * 0.14} cy={-seg.r * 0.45} r={1.0} fill="#80848e" />
+            <circle cx={-seg.r * 0.08} cy={seg.r * 0.35} r={0.85} fill="#5c5f66" />
+          </g>
+        ))}
       </svg>
     </div>
   );

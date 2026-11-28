@@ -94,7 +94,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
           aria-label={`Foresight branching tree for ${tree.instance_id}`}
           width={layout.width}
           height={layout.height}
-          style={{ display: "block", background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
+          style={{ display: "block", background: "#232428", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
         >
           {Array.from({ length: maxVisibleStep + 1 }).map((_, stepIdx) => {
             const x = layout.padX + stepIdx * layout.colSpacing;
@@ -105,7 +105,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
                   y1={24}
                   x2={x}
                   y2={layout.height - 14}
-                  stroke="#242424"
+                  stroke="#383a40"
                   strokeDasharray="2 4"
                 />
                 <text
@@ -172,7 +172,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
                 )}
                 <circle
                   r={isSelected ? 13 : 10.5}
-                  fill="#0f0f0f"
+                  fill="#2b2d31"
                   stroke={stroke}
                   strokeWidth={isSelected ? 2.4 : 1.5}
                   strokeDasharray={isCutoff ? "3 2" : undefined}

@@ -1,28 +1,57 @@
 :root {
-  /* Mostly deep ink black canvas */
-  --bg-page: #080808;
-  --bg-surface: #0f0f0f;
-  --bg-elevated: #141414;
+  /* Discord-style dark gray canvas & surfaces (NO pitch black) */
+  --bg-page: #1e1f22;
+  --bg-surface: #2b2d31;
+  --bg-elevated: #313338;
+  --bg-input: #232428;
 
-  /* Pencil-on-paper grays: outlines, hairlines, schematic strokes, muted ink */
-  --pencil-faint: #242424;
-  --pencil-line: #383838;
-  --pencil-mid: #6e6e6e;
-  --pencil-light: #a3a3a3;
-  --pencil-bright: #d4d4d4;
+  /* Pencil-on-paper grays: crisp 1px outlines, hairlines, schematic strokes */
+  --pencil-faint: #383a40;
+  --pencil-line: #4e5058;
+  --pencil-mid: #80848e;
+  --pencil-light: #b5bac1;
+  --pencil-bright: #dbdee1;
 
-  /* Stark white: reserved strictly for essential interactive actions & primary headlines */
+  /* Stark white reserved strictly for essential actions & primary headlines */
   --ink-white: #ffffff;
-  --ink-body: #e5e5e5;
+  --ink-body: #e3e5e8;
 
-  /* Pinpoint Fremen Eye Blue: DOTTED sparingly ONLY (6px dots, active indicator, slider thumb, focus node) */
+  /* Pinpoint Fremen Eye Blue: 6px dots, active indicator, slider thumbs, focus node */
   --fremen-blue: #1d6fff;
-
-  /* Editorial Crimson: ONLY for VETO / Cut-Off Trap dashed borders & badges */
-  --veto-red: #dc2626;
+  --veto-red: #ef4444;
 
   --font-sans: "Inter", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@keyframes wormDrift {
+  0% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(14px, -6px, 0);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+}
+
+.worm-backdrop-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.worm-backdrop-svg {
+  width: 100%;
+  min-width: 1100px;
+  height: auto;
+  animation: wormDrift 22s ease-in-out infinite;
 }
 
 * {
@@ -416,7 +445,7 @@ a:hover {
 .text-input,
 select {
   width: 100%;
-  background: var(--bg-page);
+  background: var(--bg-input);
   color: var(--ink-body);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
@@ -434,7 +463,7 @@ select:focus {
 
 .code-editor {
   width: 100%;
-  background: var(--bg-page);
+  background: var(--bg-input);
   color: var(--ink-body);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
@@ -443,6 +472,31 @@ select:focus {
   font-size: 0.78rem;
   line-height: 1.48;
   resize: vertical;
+}
+
+.delta-bar {
+  background: var(--bg-elevated);
+  border: 1px solid var(--pencil-line);
+  border-radius: 2px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--pencil-bright);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-white);
 }
 
 .file-tabs {

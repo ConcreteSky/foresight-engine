@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -36,10 +37,13 @@ from foresight.tree_search import (
     format_backtrack_summary,
 )
 
-_MAX_FILES = 20
-_MAX_PAYLOAD_BYTES = 200 * 1024  # 200 KB hard safety cap
+_MAX_FILES = 40
+_MAX_PAYLOAD_BYTES = 400 * 1024  # 400 KB hard safety cap for multi-file projects
 _GITHUB_PR_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)/?$"
+)
+_GITHUB_REPO_RE = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/tree/[^/]+)?/?$"
 )
 
 
@@ -305,6 +309,34 @@ class SimulateStepsRequest(BaseModel):
 
 class FetchPRDiffRequest(BaseModel):
     pr_url: str
+
+
+class LoadGitHubProjectRequest(BaseModel):
+    url: str
+
+
+class BacktrackInput(BaseModel):
+    gamma_fail: float = Field(default=0.25, ge=0.0, le=1.0)
+    delta_hyst: float = Field(default=0.06, ge=0.0, le=0.5)
+    n_max: int = Field(default=2, ge=1, le=5)
+
+
+class CustomNextStepInput(BaseModel):
+    parent_node_id: str = "b1_s1"
+    action_summary: str
+    proposed_diff: str = ""
+    updated_files: dict[str, str | None] = Field(default_factory=dict)
+
+
+class BranchForesightRequest(BaseModel):
+    issue_description: str = Field(default="")
+    repo_files: dict[str, str] = Field(default_factory=dict)
+    proposed_diff: str = Field(default="")
+    target_file: str = Field(default="")
+    edited_code: str = Field(default="")
+    gating: GatingInput = Field(default_factory=GatingInput)
+    backtrack: BacktrackInput = Field(default_factory=BacktrackInput)
+    custom_next_steps: list[CustomNextStepInput] = Field(default_factory=list, max_length=6)
 
 
 def create_app() -> FastAPI:
@@ -681,6 +713,571 @@ def create_app() -> FastAPI:
             "source_diff_lines": metrics.source_diff_lines,
             "test_diff_lines": metrics.test_diff_lines,
             "diff": diff_text,
+        }
+
+    @app.post("/api/load-github-project")
+    def load_github_project(req: LoadGitHubProjectRequest) -> dict[str, Any]:
+        url = req.url.strip()
+        m_pr = _GITHUB_PR_RE.match(url)
+        m_repo = _GITHUB_REPO_RE.match(url) if not m_pr else None
+        if not m_pr and not m_repo:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Enter a valid public GitHub Repo URL (https://github.com/<owner>/<repo>) "
+                    "or PR URL (https://github.com/<owner>/<repo>/pull/<num>), or upload a local folder."
+                ),
+            )
+
+        owner = m_pr.group(1) if m_pr else m_repo.group(1)  # type: ignore[union-attr]
+        repo = m_pr.group(2) if m_pr else m_repo.group(2)  # type: ignore[union-attr]
+        pr_num = int(m_pr.group(3)) if m_pr else None
+        headers = {"User-Agent": "foresight-engine-web/0.3", "Accept": "application/vnd.github+json"}
+
+        diff_text = ""
+        priority_paths: list[str] = []
+        if pr_num is not None:
+            diff_url = f"https://github.com/{owner}/{repo}/pull/{pr_num}.diff"
+            try:
+                with urllib.request.urlopen(
+                    urllib.request.Request(diff_url, headers={"User-Agent": "foresight-engine-web/0.3"}),
+                    timeout=5.0,
+                ) as resp:
+                    diff_text = resp.read(200 * 1024).decode("utf-8", errors="ignore")
+                dm = split_source_and_test_diff(diff_text)
+                priority_paths = [p for p in (*dm.source_files, *dm.test_files) if p.endswith(".py")]
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                diff_text = ""
+
+        # Fetch repo file tree (recursive) via GitHub public REST API
+        tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/HEAD?recursive=1"
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(tree_url, headers=headers), timeout=6.0
+            ) as resp:
+                tree_data = json.loads(resp.read(1024 * 1024).decode("utf-8", errors="ignore"))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "GitHub API rate-limited or repository is private/unreachable. "
+                    "Drag-and-drop or select your local Python project folder instead."
+                ),
+            ) from exc
+
+        all_py = [
+            item["path"]
+            for item in tree_data.get("tree", [])
+            if item.get("type") == "blob"
+            and str(item.get("path", "")).endswith(".py")
+            and int(item.get("size", 0)) <= 45000
+        ]
+        # Prioritize PR-touched files + non-test source files first
+        ordered = []
+        seen_p: set[str] = set()
+        for p in priority_paths + sorted(all_py, key=lambda x: (1 if "test" in x.lower() else 0, len(x))):
+            if p in all_py and p not in seen_p:
+                seen_p.add(p)
+                ordered.append(p)
+            if len(ordered) >= 35:
+                break
+
+        fetched_files: dict[str, str] = {}
+        total_bytes = 0
+        for rel in ordered:
+            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{rel}"
+            try:
+                with urllib.request.urlopen(
+                    urllib.request.Request(raw_url, headers={"User-Agent": "foresight-engine-web/0.3"}),
+                    timeout=3.0,
+                ) as resp:
+                    content = resp.read(45000).decode("utf-8", errors="ignore")
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                continue
+            if total_bytes + len(content.encode("utf-8")) > 350 * 1024:
+                break
+            fetched_files[rel] = content
+            total_bytes += len(content.encode("utf-8"))
+
+        if not fetched_files:
+            raise HTTPException(
+                status_code=422,
+                detail="No readable Python files found in this GitHub repository. Upload a local folder instead.",
+            )
+
+        graph = ASTCallGraph.from_sources(fetched_files, repo=f"{owner}/{repo}")
+        sym_fan: list[dict[str, Any]] = []
+        for rel, summary in graph.files.items():
+            for sym in summary.defined_symbols:
+                callers = [c for c in graph.symbol_callers.get(sym, ()) if c != rel]
+                if callers:
+                    sym_fan.append({"symbol": sym, "file": rel, "fan_in": len(callers)})
+        sym_fan.sort(key=lambda x: x["fan_in"], reverse=True)
+
+        return {
+            "repo": f"{owner}/{repo}",
+            "pr_number": pr_num,
+            "files": fetched_files,
+            "diff": diff_text,
+            "total_files_indexed": len(fetched_files),
+            "top_high_fan_in_symbols": sym_fan[:10],
+            "ast_summary": {
+                "parsed_files": len(graph.files),
+                "total_defined_symbols": sum(len(s.defined_symbols) for s in graph.files.values()),
+                "cross_file_edges": sum(len(v) for v in graph.symbol_callers.values()),
+            },
+        }
+
+    @app.post("/api/branch-foresight")
+    def branch_foresight(req: BranchForesightRequest) -> dict[str, Any]:
+        """Run a real 3-branch Foresight Lookahead Tree over the user's loaded Python project."""
+        t0 = time.perf_counter()
+        user_updates: dict[str, str | None] = {}
+        if req.target_file and req.edited_code:
+            user_updates[req.target_file.replace("\\", "/").lstrip("./")] = req.edited_code
+        elif req.proposed_diff.strip():
+            user_updates = _apply_unified_diff_to_files(req.repo_files, req.proposed_diff)
+
+        _validate_payload_limits(req.repo_files, user_updates, req.proposed_diff, req.issue_description)
+        bundle = _get_prm_bundle()
+        m_pre = bundle["pre"]
+        m_post = bundle.get("post", m_pre)
+
+        base_graph = ASTCallGraph.from_sources(req.repo_files)
+        gcfg = GatingConfig(
+            delta_veto=req.gating.delta_veto,
+            sigma_fork=req.gating.sigma_fork,
+            c_fork=req.gating.c_fork,
+        )
+        bcfg = BacktrackConfig(
+            gamma_fail=req.backtrack.gamma_fail,
+            delta_hyst=req.backtrack.delta_hyst,
+            n_max=req.backtrack.n_max,
+        )
+
+        # Evaluate user's proposed edit blast radius on base_graph clone
+        user_blast = base_graph.clone().update_files(user_updates)
+        diff_m = split_source_and_test_diff(req.proposed_diff)
+        src_lines = diff_m.source_diff_lines
+        test_lines = diff_m.test_diff_lines
+        if src_lines == 0 and test_lines == 0 and user_updates:
+            for rel, new_src in user_updates.items():
+                old_src = req.repo_files.get(rel, "")
+                delta = abs(len((new_src or "").splitlines()) - len(old_src.splitlines())) + 2
+                if "test" in rel.lower():
+                    test_lines += delta
+                else:
+                    src_lines += delta
+
+        modified_paths = {k.replace("\\", "/").lstrip("./") for k in user_updates.keys()} | set(
+            diff_m.source_files
+        )
+        if not modified_paths and req.repo_files:
+            modified_paths = {sorted(req.repo_files.keys())[0]}
+
+        caller_edges = _extract_caller_edges(base_graph, modified_paths, user_blast.touched_symbols)
+        issue_cos = compute_issue_symbol_cosine(
+            req.issue_description,
+            req.proposed_diff or "\n".join(v or "" for v in user_updates.values()),
+            user_blast.touched_symbols,
+        )
+
+        # Score base checkpoint s0 with real M_pre
+        s0_rec = {
+            "step_frac": 0.1,
+            "tokens_rem_frac": 0.95,
+            "prev_exit_code": 0,
+            "prev_test_pass_rate": 0.6,
+            "prev_tests_ran": 1,
+            "prog_score": 1.0,
+            "thrash_ratio_prev": 0.0,
+            "source_diff_lines": 0,
+            "test_diff_lines": 0,
+            "ast_parse_ok": 1,
+            "call_graph_fan_in": 0,
+            "cyclomatic_delta": 0,
+            "ruff_new_errors": 0,
+            "unrelated_file_scatter": 0.0,
+            "issue_symbol_cosine": issue_cos,
+        }
+        s0_pred = m_pre.predict_one(s0_rec)
+
+        tree_nodes: list[dict[str, Any]] = [
+            {
+                "node_id": "s0",
+                "branch_id": "root",
+                "branch_label": "Base Checkpoint",
+                "step_idx": 0,
+                "parent_id": None,
+                "action_summary": f"Indexed {len(req.repo_files)} .py files",
+                "gate_action": "BASE",
+                "branch_type": "root",
+                "p_pass": s0_pred.p_pass,
+                "p_reg": s0_pred.p_reg,
+                "q_hygiene": s0_pred.q_hygiene,
+                "value_pre": s0_pred.value,
+                "value_post": s0_pred.value,
+                "sigma": s0_pred.sigma,
+                "v_retry": None,
+                "backtracked_to": None,
+                "call_graph_fan_in": 0,
+                "source_diff_lines": 0,
+                "test_diff_lines": 0,
+                "ast_parse_ok": 1,
+                "impacted_files": [],
+                "reason": "Clean repository base state before edits.",
+                "backtrack_summary": None,
+            }
+        ]
+        tree_edges: list[dict[str, Any]] = []
+        backtrack_summaries: list[str] = []
+        total_vetoes = 0
+        total_forks = 0
+        total_backtracks = 0
+
+        def _eval_branch_step(
+            *,
+            ctrl: ForesightTreeController,
+            node_id: str,
+            branch_id: str,
+            branch_label: str,
+            step_idx: int,
+            parent_id: str,
+            action_summary: str,
+            pre_rec: dict[str, Any],
+            post_delta: dict[str, Any],
+            impacted: list[str],
+            v_prev: float,
+        ) -> tuple[dict[str, Any], float, bool]:
+            nonlocal total_vetoes, total_forks, total_backtracks
+            pre_p = m_pre.predict_one(pre_rec)
+            gate = ctrl.gate_proposed_action(v_pre=pre_p.value, v_post_prev=v_prev, sigma=pre_p.sigma)
+            if gate.action == "VETO":
+                total_vetoes += 1
+            elif gate.action == "FORK":
+                total_forks += 1
+
+            post_rec = {**pre_rec, **post_delta}
+            post_p = m_post.predict_one(post_rec)
+
+            sn = SearchNode(
+                node_id=node_id,
+                step_idx=step_idx,
+                parent_id=parent_id,
+                v_post=post_p.value,
+                v_pre=pre_p.value,
+                p_pass=post_p.p_pass,
+                p_reg=post_p.p_reg,
+                q_hygiene=post_p.q_hygiene,
+                c_rem=post_p.c_rem,
+                sigma=pre_p.sigma,
+                prog_score=float(pre_rec["prog_score"]),
+                action_summary=action_summary,
+                blast_radius=int(pre_rec["call_graph_fan_in"]),
+            )
+            ctrl.add_node(sn)
+            bt = ctrl.maybe_backtrack(sn)
+            bt_sum: str | None = None
+            bt_target: str | None = None
+            if bt.should_backtrack and bt.target_node_id is not None:
+                total_backtracks += 1
+                bt_target = bt.target_node_id
+                bt_sum = format_backtrack_summary(
+                    aborted_step=step_idx,
+                    target_step=bt.target_step_idx or 0,
+                    aborted_edit=action_summary,
+                    failure_trace=(
+                        f"post_exit={post_delta['post_exit_code']}, "
+                        f"delta_fail={post_delta['delta_tests_failed']}"
+                    ),
+                    blast_radius=int(pre_rec["call_graph_fan_in"]),
+                )
+                backtrack_summaries.append(bt_sum)
+
+            btype = (
+                "cutoff_trap"
+                if (gate.action == "VETO" or bt.should_backtrack)
+                else ("blind_spot" if gate.action == "FORK" else "passing_path")
+            )
+            node_out = {
+                "node_id": node_id,
+                "branch_id": branch_id,
+                "branch_label": branch_label,
+                "step_idx": step_idx,
+                "parent_id": parent_id,
+                "action_summary": action_summary,
+                "gate_action": "BACKTRACK" if bt.should_backtrack else gate.action,
+                "branch_type": btype,
+                "p_pass": pre_p.p_pass,
+                "p_reg": pre_p.p_reg,
+                "q_hygiene": pre_p.q_hygiene,
+                "value_pre": pre_p.value,
+                "value_post": post_p.value,
+                "sigma": pre_p.sigma,
+                "v_retry": bt.best_retry_value if bt.should_backtrack else None,
+                "backtracked_to": bt_target,
+                "call_graph_fan_in": int(pre_rec["call_graph_fan_in"]),
+                "source_diff_lines": int(pre_rec["source_diff_lines"]),
+                "test_diff_lines": int(pre_rec["test_diff_lines"]),
+                "ast_parse_ok": int(pre_rec["ast_parse_ok"]),
+                "impacted_files": impacted,
+                "reason": bt.reason if bt.should_backtrack else gate.reason,
+                "backtrack_summary": bt_sum,
+            }
+            tree_nodes.append(node_out)
+            tree_edges.append({"source": parent_id, "target": node_id, "kind": btype})
+            if bt_target:
+                tree_edges.append({"source": node_id, "target": bt_target, "kind": "backtrack"})
+            return node_out, post_p.value, (gate.action == "VETO" or bt.should_backtrack)
+
+        def _fresh_ctrl() -> ForesightTreeController:
+            c = ForesightTreeController(gating_cfg=gcfg, backtrack_cfg=bcfg, token_budget=req.gating.token_budget)
+            c.add_node(
+                SearchNode(
+                    node_id="s0",
+                    step_idx=0,
+                    parent_id=None,
+                    v_post=s0_pred.value,
+                    v_pre=s0_pred.value,
+                    p_pass=s0_pred.p_pass,
+                    p_reg=s0_pred.p_reg,
+                    q_hygiene=s0_pred.q_hygiene,
+                    c_rem=s0_pred.c_rem,
+                    sigma=s0_pred.sigma,
+                    prog_score=1.0,
+                )
+            )
+            return c
+
+        # --- Branch 1: Your Proposed Edit (Direct Path) ---
+        c1 = _fresh_ctrl()
+        b1_rec1 = {
+            **s0_rec,
+            "step_frac": 0.35,
+            "tokens_rem_frac": 0.72,
+            "source_diff_lines": src_lines,
+            "test_diff_lines": test_lines,
+            "ast_parse_ok": user_blast.ast_parse_ok,
+            "call_graph_fan_in": user_blast.call_graph_fan_in,
+            "cyclomatic_delta": user_blast.cyclomatic_delta,
+            "ruff_new_errors": user_blast.syntax_error_count,
+            "unrelated_file_scatter": diff_m.unrelated_file_scatter,
+        }
+        b1_n1, b1_v1, b1_stop = _eval_branch_step(
+            ctrl=c1,
+            node_id="b1_s1",
+            branch_id="branch_1",
+            branch_label="1. Your Proposed Edit",
+            step_idx=1,
+            parent_id="s0",
+            action_summary=f"Apply edit to {', '.join(sorted(modified_paths)[:2])}",
+            pre_rec=b1_rec1,
+            post_delta={
+                "post_exit_code": 0 if user_blast.ast_parse_ok == 1 else 1,
+                "delta_tests_passed": 1 if (user_blast.ast_parse_ok == 1 and test_lines > 0) else 0,
+                "delta_tests_failed": 0 if user_blast.ast_parse_ok == 1 else 2,
+                "traceback_repeat_sim": 0.0 if user_blast.ast_parse_ok == 1 else 0.7,
+            },
+            impacted=list(user_blast.impacted_files),
+            v_prev=s0_pred.value,
+        )
+        if not b1_stop:
+            _eval_branch_step(
+                ctrl=c1,
+                node_id="b1_s2",
+                branch_id="branch_1",
+                branch_label="1. Your Proposed Edit",
+                step_idx=2,
+                parent_id="b1_s1",
+                action_summary="Run targeted verification suite",
+                pre_rec={**b1_rec1, "step_frac": 0.65, "tokens_rem_frac": 0.55, "prog_score": 2.0},
+                post_delta={
+                    "post_exit_code": 0,
+                    "delta_tests_passed": 2,
+                    "delta_tests_failed": 0,
+                    "traceback_repeat_sim": 0.0,
+                },
+                impacted=list(user_blast.impacted_files),
+                v_prev=b1_v1,
+            )
+
+        # --- Branch 2: Test-First Surgical Path (Foresight Steered) ---
+        c2 = _fresh_ctrl()
+        b2_rec1 = {
+            **s0_rec,
+            "step_frac": 0.25,
+            "tokens_rem_frac": 0.85,
+            "prog_score": 2.0,
+            "source_diff_lines": 0,
+            "test_diff_lines": max(12, test_lines + 10),
+            "ast_parse_ok": 1,
+            "call_graph_fan_in": 0,
+            "cyclomatic_delta": 1,
+            "ruff_new_errors": 0,
+            "unrelated_file_scatter": 0.0,
+        }
+        b2_n1, b2_v1, _ = _eval_branch_step(
+            ctrl=c2,
+            node_id="b2_s1",
+            branch_id="branch_2",
+            branch_label="2. Test-First Steered",
+            step_idx=1,
+            parent_id="s0",
+            action_summary="Write isolated repro test before modifying source",
+            pre_rec=b2_rec1,
+            post_delta={
+                "post_exit_code": 0,
+                "delta_tests_passed": 1,
+                "delta_tests_failed": 0,
+                "traceback_repeat_sim": 0.0,
+            },
+            impacted=[],
+            v_prev=s0_pred.value,
+        )
+        b2_rec2 = {
+            **b2_rec1,
+            "step_frac": 0.50,
+            "tokens_rem_frac": 0.70,
+            "prev_test_pass_rate": 1.0,
+            "prog_score": 3.0,
+            "source_diff_lines": max(2, min(src_lines or 6, 18)),
+            "test_diff_lines": max(12, test_lines + 10),
+            "ast_parse_ok": 1,
+            "call_graph_fan_in": user_blast.call_graph_fan_in,
+            "cyclomatic_delta": max(0, min(user_blast.cyclomatic_delta, 2)),
+        }
+        _eval_branch_step(
+            ctrl=c2,
+            node_id="b2_s2",
+            branch_id="branch_2",
+            branch_label="2. Test-First Steered",
+            step_idx=2,
+            parent_id="b2_s1",
+            action_summary=f"Apply surgical fix to {', '.join(sorted(modified_paths)[:1])}",
+            pre_rec=b2_rec2,
+            post_delta={
+                "post_exit_code": 0,
+                "delta_tests_passed": 3,
+                "delta_tests_failed": 0,
+                "traceback_repeat_sim": 0.0,
+            },
+            impacted=list(user_blast.impacted_files),
+            v_prev=b2_v1,
+        )
+
+        # --- Branch 3: Unsteered High-Churn Drift (Trap Simulation) ---
+        c3 = _fresh_ctrl()
+        cascade_files = list(user_blast.impacted_files[:3]) or sorted(modified_paths)[:2]
+        b3_rec1 = {
+            **s0_rec,
+            "step_frac": 0.72,
+            "tokens_rem_frac": 0.25,
+            "prev_exit_code": 1,
+            "prev_test_pass_rate": 0.15,
+            "prog_score": 0.0,
+            "thrash_ratio_prev": 0.85,
+            "source_diff_lines": max(145, src_lines * 3),
+            "test_diff_lines": 0,
+            "ast_parse_ok": 0 if user_blast.ast_parse_ok == 0 else 1,
+            "call_graph_fan_in": max(4, user_blast.call_graph_fan_in + len(cascade_files)),
+            "cyclomatic_delta": max(6, user_blast.cyclomatic_delta + 5),
+            "ruff_new_errors": 3,
+            "unrelated_file_scatter": max(2.25, diff_m.unrelated_file_scatter + 1.5),
+            "issue_symbol_cosine": 0.05,
+        }
+        b3_n1, b3_v1, _ = _eval_branch_step(
+            ctrl=c3,
+            node_id="b3_s1",
+            branch_id="branch_3",
+            branch_label="3. Unsteered Drift Trap",
+            step_idx=1,
+            parent_id="s0",
+            action_summary=f"Cascade unverified rewrite across {', '.join(cascade_files[:2])}",
+            pre_rec=b3_rec1,
+            post_delta={
+                "post_exit_code": 1,
+                "delta_tests_passed": 0,
+                "delta_tests_failed": 4,
+                "traceback_repeat_sim": 0.92,
+            },
+            impacted=cascade_files,
+            v_prev=s0_pred.value,
+        )
+
+        # --- Optional user-appended follow-up edits ---
+        for idx_c, custom in enumerate(req.custom_next_steps, start=1):
+            c_upd = dict(custom.updated_files) or _apply_unified_diff_to_files(
+                req.repo_files, custom.proposed_diff
+            )
+            c_blast = base_graph.clone().update_files(c_upd)
+            c_dm = split_source_and_test_diff(custom.proposed_diff)
+            parent_node = next((n for n in tree_nodes if n["node_id"] == custom.parent_node_id), tree_nodes[0])
+            c_rec = {
+                **s0_rec,
+                "step_frac": min(0.95, (parent_node["step_idx"] + 1) * 0.25),
+                "tokens_rem_frac": max(0.15, 0.9 - (parent_node["step_idx"] + 1) * 0.15),
+                "source_diff_lines": c_dm.source_diff_lines,
+                "test_diff_lines": c_dm.test_diff_lines,
+                "ast_parse_ok": c_blast.ast_parse_ok,
+                "call_graph_fan_in": c_blast.call_graph_fan_in,
+                "cyclomatic_delta": c_blast.cyclomatic_delta,
+                "ruff_new_errors": c_blast.syntax_error_count,
+                "unrelated_file_scatter": c_dm.unrelated_file_scatter,
+                "issue_symbol_cosine": compute_issue_symbol_cosine(
+                    req.issue_description, custom.proposed_diff, c_blast.touched_symbols
+                ),
+            }
+            _eval_branch_step(
+                ctrl=_fresh_ctrl(),
+                node_id=f"custom_{idx_c}",
+                branch_id=parent_node["branch_id"],
+                branch_label="Custom Follow-Up",
+                step_idx=int(parent_node["step_idx"]) + 1,
+                parent_id=parent_node["node_id"],
+                action_summary=custom.action_summary,
+                pre_rec=c_rec,
+                post_delta={
+                    "post_exit_code": 0 if c_blast.ast_parse_ok == 1 else 1,
+                    "delta_tests_passed": 1 if c_blast.ast_parse_ok == 1 else 0,
+                    "delta_tests_failed": 0 if c_blast.ast_parse_ok == 1 else 1,
+                    "traceback_repeat_sim": 0.0,
+                },
+                impacted=list(c_blast.impacted_files),
+                v_prev=float(parent_node["value_post"]),
+            )
+
+        rec_branch = (
+            "1. Your Proposed Edit"
+            if (b1_n1["gate_action"] == "COMMIT" and b1_n1["value_post"] >= b2_n1["value_post"])
+            else "2. Test-First Steered"
+        )
+        tokens_saved = (total_vetoes * 2400) + (total_backtracks * 3600)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        return {
+            "model_source": "pure_python_loro_ensemble",
+            "elapsed_ms": elapsed_ms,
+            "ast_parse_ok": user_blast.ast_parse_ok,
+            "call_graph_fan_in": user_blast.call_graph_fan_in,
+            "touched_symbols": list(user_blast.touched_symbols),
+            "impacted_files": list(user_blast.impacted_files),
+            "modified_files": sorted(modified_paths),
+            "caller_edges": caller_edges,
+            "tree_nodes": tree_nodes,
+            "tree_edges": tree_edges,
+            "summary": {
+                "recommended_branch": rec_branch,
+                "branch1_decision": b1_n1["gate_action"],
+                "branch2_decision": b2_n1["gate_action"],
+                "branch3_decision": b3_n1["gate_action"],
+                "vetoes": total_vetoes,
+                "forks": total_forks,
+                "backtracks": total_backtracks,
+                "estimated_tokens_saved": tokens_saved,
+                "ast_callers_impacted": user_blast.call_graph_fan_in,
+                "files_indexed": len(req.repo_files),
+            },
+            "backtrack_summaries": backtrack_summaries,
         }
 
     return app

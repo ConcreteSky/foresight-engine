@@ -191,10 +191,10 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
     res_bad = eval_ep(bad_req)
     assert res_bad.ast_parse_ok == 0
 
-    # 3. Payload size limit (> 200 KB) raises HTTP 413
+    # 3. Payload size limit (> 400 KB) raises HTTP 413
     huge_req = EvaluateRequest(
         issue_description="huge",
-        repo_files={"a.py": "x = 1\n" * 50000},
+        repo_files={"a.py": "x = 1\n" * 90000},
     )
     with pytest.raises(HTTPException) as exc_info:
         eval_ep(huge_req)
@@ -216,3 +216,62 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
     sim_res = sim_ep(sim_req)
     assert sim_res["model_source"] == "pure_python_loro_ensemble"
     assert len(sim_res["events"]) == 1
+
+
+def test_post_branch_foresight_and_github_ssrf_guard() -> None:
+    """Verify multi-branch Foresight tree, threshold sensitivity, and GitHub URL SSRF guard."""
+    import pytest
+    from fastapi import HTTPException
+
+    from foresight.api import (
+        BranchForesightRequest,
+        GatingInput,
+        LoadGitHubProjectRequest,
+    )
+
+    app = create_app()
+    branch_ep = _get_route_endpoint(app, "/api/branch-foresight")
+    gh_ep = _get_route_endpoint(app, "/api/load-github-project")
+
+    repo_files = {
+        "core.py": "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
+        "api.py": "from core import parse_record\ndef handle(b):\n    return parse_record(b)\n",
+        "cli.py": "from core import parse_record\ndef main(a):\n    return parse_record(a)\n",
+    }
+    diff = (
+        "diff --git a/core.py b/core.py\n"
+        "--- a/core.py\n"
+        "+++ b/core.py\n"
+        "@@ -1,2 +1,4 @@\n"
+        " def parse_record(raw: str) -> dict:\n"
+        "+    if not raw:\n"
+        "+        return {}\n"
+        "     return {'raw': raw.strip()}\n"
+    )
+
+    # Loose sigma_fork -> COMMIT on Branch 1; tight sigma_fork -> FORK on Branch 1
+    res_loose = branch_ep(
+        BranchForesightRequest(
+            issue_description="Handle empty input in parse_record",
+            repo_files=repo_files,
+            proposed_diff=diff,
+            gating=GatingInput(delta_veto=0.25, sigma_fork=0.45, token_budget=40000),
+        )
+    )
+    res_tight = branch_ep(
+        BranchForesightRequest(
+            issue_description="Handle empty input in parse_record",
+            repo_files=repo_files,
+            proposed_diff=diff,
+            gating=GatingInput(delta_veto=0.01, sigma_fork=0.001, token_budget=40000),
+        )
+    )
+    assert res_loose["model_source"] == "pure_python_loro_ensemble"
+    assert res_loose["call_graph_fan_in"] == 2
+    assert len(res_loose["tree_nodes"]) >= 5
+    assert res_loose["summary"]["branch1_decision"] != res_tight["summary"]["branch1_decision"]
+
+    # SSRF guard blocks non-GitHub URLs with HTTP 422
+    with pytest.raises(HTTPException) as exc:
+        gh_ep(LoadGitHubProjectRequest(url="http://169.254.169.254/latest/meta-data/"))
+    assert exc.value.status_code == 422

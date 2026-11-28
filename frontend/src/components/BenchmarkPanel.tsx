@@ -90,11 +90,11 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
           <svg
             width="100%"
             viewBox="0 0 360 185"
-            style={{ background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
+            style={{ background: "#232428", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
           >
-            <line x1={38} y1={152} x2={328} y2={152} stroke="#383838" />
-            <line x1={38} y1={20} x2={38} y2={152} stroke="#383838" />
-            <line x1={276} y1={20} x2={276} y2={152} stroke="#242424" strokeDasharray="3 3" />
+            <line x1={38} y1={152} x2={328} y2={152} stroke="#4e5058" />
+            <line x1={38} y1={20} x2={38} y2={152} stroke="#4e5058" />
+            <line x1={276} y1={20} x2={276} y2={152} stroke="#383a40" strokeDasharray="3 3" />
             {svgPoints && (
               <polyline fill="none" stroke="#d4d4d4" strokeWidth={1.8} points={svgPoints} />
             )}

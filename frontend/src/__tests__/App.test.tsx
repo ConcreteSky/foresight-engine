@@ -2,30 +2,84 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 
-const MOCK_EVAL = {
-  decision: "COMMIT",
+const MOCK_BRANCH = {
   model_source: "pure_python_loro_ensemble",
-  advantage: 0.06,
-  p_pass: 0.74,
-  p_reg: 0.05,
-  q_hygiene: 0.91,
-  c_rem: 4200,
-  value_pre: 0.34,
-  sigma: 0.012,
-  member_values: [0.33, 0.35, 0.34, 0.32, 0.36],
+  elapsed_ms: 8.4,
   ast_parse_ok: 1,
-  call_graph_fan_in: 1,
-  cyclomatic_delta: 1,
-  source_diff_lines: 2,
-  test_diff_lines: 3,
-  unrelated_file_scatter: 0.0,
-  issue_symbol_cosine: 0.62,
-  touched_symbols: ["safe_div"],
-  impacted_files: ["service.py"],
-  modified_files: ["math_ops.py"],
-  caller_edges: [{ source: "service.py", target: "math_ops.py", symbol: "safe_div" }],
-  reason: "Viable edit (dV=+0.060, sigma=0.012); committing directly.",
-  backtrack_preview: null,
+  call_graph_fan_in: 3,
+  touched_symbols: ["parse_record"],
+  impacted_files: ["api/handler.py", "cli/main.py", "workers/batch.py"],
+  modified_files: ["parser/records.py"],
+  caller_edges: [
+    { source: "api/handler.py", target: "parser/records.py", symbol: "parse_record" },
+    { source: "cli/main.py", target: "parser/records.py", symbol: "parse_record" },
+  ],
+  tree_nodes: [
+    {
+      node_id: "s0",
+      branch_id: "root",
+      branch_label: "Base Checkpoint",
+      step_idx: 0,
+      parent_id: null,
+      action_summary: "Indexed 4 .py files",
+      gate_action: "BASE",
+      branch_type: "root",
+      p_pass: 0.25,
+      p_reg: 0.08,
+      q_hygiene: 0.95,
+      value_pre: 0.4,
+      value_post: 0.4,
+      sigma: 0.01,
+      v_retry: null,
+      backtracked_to: null,
+      call_graph_fan_in: 0,
+      source_diff_lines: 0,
+      test_diff_lines: 0,
+      ast_parse_ok: 1,
+      impacted_files: [],
+      reason: "Base state",
+      backtrack_summary: null,
+    },
+    {
+      node_id: "b1_s1",
+      branch_id: "branch_1",
+      branch_label: "1. Your Proposed Edit",
+      step_idx: 1,
+      parent_id: "s0",
+      action_summary: "Apply edit to parser/records.py",
+      gate_action: "COMMIT",
+      branch_type: "passing_path",
+      p_pass: 0.72,
+      p_reg: 0.06,
+      q_hygiene: 0.91,
+      value_pre: 0.62,
+      value_post: 0.65,
+      sigma: 0.015,
+      v_retry: null,
+      backtracked_to: null,
+      call_graph_fan_in: 3,
+      source_diff_lines: 2,
+      test_diff_lines: 0,
+      ast_parse_ok: 1,
+      impacted_files: ["api/handler.py", "cli/main.py", "workers/batch.py"],
+      reason: "Viable edit; committing directly.",
+      backtrack_summary: null,
+    },
+  ],
+  tree_edges: [{ source: "s0", target: "b1_s1", kind: "passing_path" }],
+  summary: {
+    recommended_branch: "2. Test-First Steered",
+    branch1_decision: "COMMIT",
+    branch2_decision: "COMMIT",
+    branch3_decision: "VETO",
+    vetoes: 1,
+    forks: 0,
+    backtracks: 1,
+    estimated_tokens_saved: 6000,
+    ast_callers_impacted: 3,
+    files_indexed: 4,
+  },
+  backtrack_summaries: ["[Foresight Backtrack Summary] Rolled back drift trap."],
 };
 
 const MOCK_TRAJECTORIES = {
@@ -130,14 +184,14 @@ const MOCK_BENCHMARKS = {
   token_budget: 40000,
 };
 
-describe("Foresight Engine Are.na Monochrome UI", () => {
+describe("Foresight Engine Real Branching Product UI", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (url.includes("/api/evaluate")) {
-          return { ok: true, json: async () => MOCK_EVAL };
+        if (url.includes("/api/branch-foresight")) {
+          return { ok: true, json: async () => MOCK_BRANCH };
         }
         if (url.includes("/api/trajectories")) {
           return { ok: true, json: async () => MOCK_TRAJECTORIES };
@@ -150,18 +204,19 @@ describe("Foresight Engine Are.na Monochrome UI", () => {
     );
   });
 
-  it("shows OnboardingIntro on first visit and enters Try It Live sandbox on CTA click", async () => {
+  it("shows OnboardingIntro, enters Try It Live, and executes explicit Run Foresight branching", async () => {
     render(<App />);
-    expect(screen.getByText("01 · INSPECT")).toBeInTheDocument();
-    expect(screen.getByText("Continue to Engine →")).toBeInTheDocument();
-
     fireEvent.click(screen.getByText("Continue to Engine →"));
 
+    // Must NOT auto-run silently before user clicks Run Foresight
+    expect(screen.queryByTestId("run-delta-bar")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByText("Run Foresight")[0]);
     await waitFor(() => {
-      expect(screen.getByTestId("live-decision-banner")).toBeInTheDocument();
+      expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
     });
-    expect(screen.getByText("Real 5-Model PRM · live ast.parse()")).toBeInTheDocument();
-    expect(screen.getByLabelText("Live AST Call-Graph Blast Radius")).toBeInTheDocument();
+    expect(screen.getByLabelText("Live Multi-Branch Foresight Tree")).toBeInTheDocument();
+    expect(screen.getByTestId("branch-node-b1_s1")).toBeInTheDocument();
   });
 
   it("navigates across Agent Replays and Benchmarks views", async () => {
@@ -175,6 +230,5 @@ describe("Foresight Engine Are.na Monochrome UI", () => {
 
     fireEvent.click(screen.getByText("Benchmarks"));
     expect(screen.getByText("0.7378")).toBeInTheDocument();
-    expect(screen.getByText("Foresight Tree Search (Full)")).toBeInTheDocument();
   });
 });

@@ -1,376 +1,427 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  evaluateEdit,
-  fetchPRDiff,
-  type EvaluateResponsePayload,
+  loadGitHubProject,
+  runBranchForesight,
+  type BranchForesightResponsePayload,
+  type BranchTreeNode,
+  type TrajectoryTree,
 } from "../api/client";
 
-interface SandboxPreset {
-  id: string;
-  index: string;
-  label: string;
-  expected: "COMMIT" | "VETO" | "FORK";
-  issue: string;
-  files: Record<string, string>;
-  diff: string;
-  prior: {
-    step_idx: number;
-    total_steps: number;
-    tokens_rem_frac: number;
-    prev_exit_code: number;
-    prev_test_pass_rate: number;
-    prev_tests_ran: number;
-    prog_score: number;
-    thrash_ratio_prev: number;
-    v_post_prev: number;
-  };
-  deltaVeto: number;
-  sigmaFork: number;
+interface LiveSandboxProps {
+  trajectories: TrajectoryTree[];
 }
 
-const PRESETS: SandboxPreset[] = [
-  {
-    id: "clean_surgical",
-    index: "01",
-    label: "Clean Surgical Fix",
-    expected: "COMMIT",
-    issue: "Guard ZeroDivisionError in math_ops.safe_div when denominator is zero and add unit test.",
-    files: {
-      "math_ops.py": "def safe_div(a: float, b: float) -> float | None:\n    return a / b\n",
-      "service.py": "from math_ops import safe_div\n\ndef ratio(x: int, y: int):\n    return safe_div(x, y)\n",
-      "test_math_ops.py": "from math_ops import safe_div\n\ndef test_div():\n    assert safe_div(10, 2) == 5.0\n",
-    },
-    diff: [
-      "diff --git a/math_ops.py b/math_ops.py",
-      "--- a/math_ops.py",
-      "+++ b/math_ops.py",
-      "@@ -1,2 +1,4 @@",
-      " def safe_div(a: float, b: float) -> float | None:",
-      "+    if b == 0:",
-      "+        return None",
-      "     return a / b",
-      "diff --git a/test_math_ops.py b/test_math_ops.py",
-      "--- a/test_math_ops.py",
-      "+++ b/test_math_ops.py",
-      "@@ -1,4 +1,7 @@",
-      " from math_ops import safe_div",
-      " ",
-      " def test_div():",
-      "     assert safe_div(10, 2) == 5.0",
-      "+",
-      "+def test_div_zero():",
-      "+    assert safe_div(10, 0) is None",
-    ].join("\n"),
-    prior: {
-      step_idx: 2,
-      total_steps: 12,
-      tokens_rem_frac: 0.85,
-      prev_exit_code: 0,
-      prev_test_pass_rate: 1.0,
-      prev_tests_ran: 1,
-      prog_score: 2.0,
-      thrash_ratio_prev: 0.0,
-      v_post_prev: 0.28,
-    },
-    deltaVeto: 0.1032,
-    sigmaFork: 0.095,
-  },
-  {
-    id: "high_blast_slop",
-    index: "02",
-    label: "High-Blast-Radius Slop",
-    expected: "VETO",
-    issue: "Handle malformed whitespace in core.parse_record without breaking downstream callers.",
-    files: {
-      "core.py": "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
-      "api.py": "from core import parse_record\n\ndef handle(body: str):\n    return parse_record(body)\n",
-      "cli.py": "from core import parse_record\n\ndef main(arg: str):\n    return parse_record(arg)\n",
-      "worker.py": "from core import parse_record\n\ndef consume(msg: str):\n    return parse_record(msg)\n",
-      "exporter.py": "from core import parse_record\n\ndef dump(line: str):\n    return parse_record(line)\n",
-    },
-    diff: [
-      "diff --git a/core.py b/core.py",
-      "--- a/core.py",
-      "+++ b/core.py",
-      "@@ -1,2 +1,7 @@",
-      "-def parse_record(raw: str) -> dict:",
-      "-    return {'raw': raw.strip()}",
-      "+def parse_record(raw: str, schema: dict, strict: bool = True:",
-      "+    # Signature rewrite + syntax error impacting 4 downstream modules, zero tests",
-      "+    if strict and schema:",
-      "+        return ???",
-    ].join("\n"),
-    prior: {
-      step_idx: 11,
-      total_steps: 12,
-      tokens_rem_frac: 0.12,
-      prev_exit_code: 1,
-      prev_test_pass_rate: 0.1,
-      prev_tests_ran: 1,
-      prog_score: 0.0,
-      thrash_ratio_prev: 0.85,
-      v_post_prev: 0.55,
-    },
-    deltaVeto: 0.1032,
-    sigmaFork: 0.095,
-  },
-  {
-    id: "uncertain_refactor",
-    index: "03",
-    label: "Uncertain Core Refactor",
-    expected: "FORK",
-    issue: "Refactor cache invalidation across storage backends to avoid stale reads.",
-    files: {
-      "cache_store.py": "def invalidate_key(key: str) -> bool:\n    return bool(key)\n",
-      "router.py": "from cache_store import invalidate_key\n\ndef flush(k: str):\n    return invalidate_key(k)\n",
-      "replica.py": "from cache_store import invalidate_key\n\ndef sync_drop(k: str):\n    return invalidate_key(k)\n",
-    },
-    diff: [
-      "diff --git a/cache_store.py b/cache_store.py",
-      "--- a/cache_store.py",
-      "+++ b/cache_store.py",
-      "@@ -1,2 +1,8 @@",
-      " def invalidate_key(key: str) -> bool:",
-      "+    if ':' in key:",
-      "+        prefix, _, suffix = key.partition(':')",
-      "+        if prefix and suffix:",
-      "+            return True",
-      "+    for char in key:",
-      "+        if char == '*':",
-      "+            return False",
-      "     return bool(key)",
-    ].join("\n"),
-    prior: {
-      step_idx: 6,
-      total_steps: 12,
-      tokens_rem_frac: 0.5,
-      prev_exit_code: 1,
-      prev_test_pass_rate: 0.5,
-      prev_tests_ran: 1,
-      prog_score: 1.0,
-      thrash_ratio_prev: 0.4,
-      v_post_prev: 0.36,
-    },
-    deltaVeto: 0.1032,
-    sigmaFork: 0.0253,
-  },
-];
+const DEFAULT_PROJECT_FILES: Record<string, string> = {
+  "parser/records.py":
+    "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
+  "api/handler.py":
+    "from parser.records import parse_record\n\ndef handle_request(payload: str):\n    return parse_record(payload)\n",
+  "cli/main.py":
+    "from parser.records import parse_record\n\ndef run_cli(line: str):\n    return parse_record(line)\n",
+  "workers/batch.py":
+    "from parser.records import parse_record\n\ndef process_batch(lines: list[str]):\n    return [parse_record(x) for x in lines]\n",
+};
 
-export const LiveSandbox: React.FC = () => {
-  const [presetId, setPresetId] = useState<string>(PRESETS[0].id);
-  const [issue, setIssue] = useState<string>(PRESETS[0].issue);
-  const [files, setFiles] = useState<Record<string, string>>(PRESETS[0].files);
-  const [activeFile, setActiveFile] = useState<string>(Object.keys(PRESETS[0].files)[0]);
-  const [diff, setDiff] = useState<string>(PRESETS[0].diff);
-  const [prior, setPrior] = useState(PRESETS[0].prior);
-  const [deltaVeto, setDeltaVeto] = useState<number>(PRESETS[0].deltaVeto);
-  const [sigmaFork, setSigmaFork] = useState<number>(PRESETS[0].sigmaFork);
+const DEFAULT_DIFF = [
+  "diff --git a/parser/records.py b/parser/records.py",
+  "--- a/parser/records.py",
+  "+++ b/parser/records.py",
+  "@@ -1,2 +1,4 @@",
+  " def parse_record(raw: str) -> dict:",
+  "+    if not raw or not raw.strip():",
+  "+        return {}",
+  "     return {'raw': raw.strip()}",
+].join("\n");
+
+export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
+  const [projectName, setProjectName] = useState<string>("Workspace (drop your folder or load GitHub repo)");
+  const [issue, setIssue] = useState<string>(
+    "Handle empty whitespace strings in parse_record without breaking api/cli/worker callers."
+  );
+  const [files, setFiles] = useState<Record<string, string>>(DEFAULT_PROJECT_FILES);
+  const [activeFile, setActiveFile] = useState<string>(Object.keys(DEFAULT_PROJECT_FILES)[0]);
+  const [diff, setDiff] = useState<string>(DEFAULT_DIFF);
+
+  // Explicit gating & backtrack controls (NO silent auto-debounce!)
+  const [deltaVeto, setDeltaVeto] = useState<number>(0.1032);
+  const [sigmaFork, setSigmaFork] = useState<number>(0.0253);
   const [tokenBudget, setTokenBudget] = useState<number>(40000);
+  const [nMax, setNMax] = useState<number>(2);
 
-  const [showPrLoader, setShowPrLoader] = useState<boolean>(false);
-  const [prUrl, setPrUrl] = useState<string>("");
-  const [prStatus, setPrStatus] = useState<string | null>(null);
+  // Ingestion state
+  const [githubUrl, setGithubUrl] = useState<string>("");
+  const [ingestStatus, setIngestStatus] = useState<string | null>(null);
+  const [ingesting, setIngesting] = useState<boolean>(false);
+  const [showSweSamples, setShowSweSamples] = useState<boolean>(false);
 
-  const [result, setResult] = useState<EvaluateResponsePayload | null>(null);
+  // Branching execution state + Run Delta tracking
+  const [result, setResult] = useState<BranchForesightResponsePayload | null>(null);
+  const [prevSummary, setPrevSummary] = useState<BranchForesightResponsePayload["summary"] | null>(null);
+  const [runCount, setRunCount] = useState<number>(0);
+  const [dirty, setDirty] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const debounceRef = useRef<number | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
-  const runEvaluation = useCallback(
-    async (
-      curIssue: string,
-      curFiles: Record<string, string>,
-      curDiff: string,
-      curPrior: typeof PRESETS[0]["prior"],
-      dVeto: number,
-      sFork: number,
-      budget: number
-    ) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await evaluateEdit({
-          issue_description: curIssue,
-          repo_files: curFiles,
-          proposed_diff: curDiff,
-          prior_state: curPrior,
-          gating: {
-            delta_veto: dVeto,
-            sigma_fork: sFork,
-            token_budget: budget,
-          },
-        });
-        setResult(res);
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Evaluation failed");
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  // Custom follow-up step appending
+  const [customSteps, setCustomSteps] = useState<
+    Array<{ parent_node_id: string; action_summary: string; proposed_diff: string }>
+  >([]);
+  const [followUpSummary, setFollowUpSummary] = useState<string>("");
+  const [followUpDiff, setFollowUpDiff] = useState<string>("");
 
-  useEffect(() => {
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      void runEvaluation(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget);
-    }, 250);
-    return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    };
-  }, [issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget, runEvaluation]);
+  const markDirty = () => setDirty(true);
 
-  const applyPreset = (p: SandboxPreset) => {
-    setPresetId(p.id);
-    setIssue(p.issue);
-    setFiles({ ...p.files });
-    setActiveFile(Object.keys(p.files)[0]);
-    setDiff(p.diff);
-    setPrior({ ...p.prior });
-    setDeltaVeto(p.deltaVeto);
-    setSigmaFork(p.sigmaFork);
-    setPrStatus(null);
-  };
-
-  const handleDiffUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setDiff(reader.result.slice(0, 140000));
-        setPrStatus(`Loaded ${file.name}`);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const handleFetchPR = async () => {
-    if (!prUrl.trim()) return;
-    setPrStatus("Fetching public PR diff…");
+  const handleRunForesight = async (
+    overrideCustom?: Array<{ parent_node_id: string; action_summary: string; proposed_diff: string }>
+  ) => {
+    setLoading(true);
+    setError(null);
+    const stepsToSend = overrideCustom ?? customSteps;
     try {
-      const data = await fetchPRDiff(prUrl.trim());
-      setDiff(data.diff);
-      setIssue(`GitHub PR #${data.pr_number} on ${data.repo}`);
-      setPrStatus(`Loaded ${data.repo}#${data.pr_number} (${data.files.length} files)`);
+      const res = await runBranchForesight({
+        issue_description: issue,
+        repo_files: files,
+        proposed_diff: diff,
+        gating: {
+          delta_veto: deltaVeto,
+          sigma_fork: sigmaFork,
+          token_budget: tokenBudget,
+        },
+        backtrack: {
+          gamma_fail: 0.25,
+          delta_hyst: 0.06,
+          n_max: nMax,
+        },
+        custom_next_steps: stepsToSend,
+      });
+      if (result) setPrevSummary(result.summary);
+      setResult(res);
+      setRunCount((c) => c + 1);
+      setDirty(false);
+      setSelectedNodeId(res.tree_nodes[1]?.node_id ?? res.tree_nodes[0]?.node_id ?? null);
     } catch (err: unknown) {
-      setPrStatus(err instanceof Error ? err.message : "Could not fetch PR diff");
+      setError(err instanceof Error ? err.message : "Branching evaluation failed");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const verdictClass =
-    result?.decision === "VETO"
-      ? "veto"
-      : result?.decision === "FORK"
-        ? "fork"
-        : "commit";
+  // 1. Local Python Folder Upload (client-side, instant, works on private repos)
+  const handleFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || !fileList.length) return;
+    setIngesting(true);
+    setIngestStatus("Reading local Python folder…");
+    const loaded: Record<string, string> = {};
+    let loadedDiff = "";
+    let totalBytes = 0;
 
-  const modifiedNodes = result?.modified_files.length
-    ? result.modified_files
-    : Object.keys(files).slice(0, 1);
-  const callerNodes = result?.impacted_files ?? [];
+    const arr = Array.from(fileList);
+    for (const f of arr) {
+      const rel = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(
+        /^[^/]+\//,
+        ""
+      );
+      if (rel.includes("node_modules") || rel.includes(".venv") || rel.includes("__pycache__")) {
+        continue;
+      }
+      if ((rel.endsWith(".diff") || rel.endsWith(".patch")) && !loadedDiff && f.size < 140000) {
+        loadedDiff = await f.text();
+        continue;
+      }
+      if (!rel.endsWith(".py") || Object.keys(loaded).length >= 40) continue;
+      if (f.size > 45000 || totalBytes + f.size > 380000) continue;
+      const text = await f.text();
+      loaded[rel] = text;
+      totalBytes += f.size;
+    }
+
+    const keys = Object.keys(loaded).sort();
+    if (!keys.length) {
+      setIngestStatus("No .py files found in the selected folder (limit 40 files / 380 KB).");
+      setIngesting(false);
+      return;
+    }
+
+    const rootFolder =
+      ((arr[0] as File & { webkitRelativePath?: string }).webkitRelativePath || "local-project").split("/")[0];
+    setProjectName(`Local Folder: ${rootFolder} (${keys.length} .py files)`);
+    setFiles(loaded);
+    setActiveFile(keys[0]);
+    if (loadedDiff) setDiff(loadedDiff);
+    setCustomSteps([]);
+    setIngestStatus(`Loaded ${keys.length} Python files locally (zero upload until Run Foresight).`);
+    setDirty(true);
+    setIngesting(false);
+  };
+
+  // 2. Public GitHub Repo or PR URL Loader
+  const handleLoadGitHub = async () => {
+    if (!githubUrl.trim()) return;
+    setIngesting(true);
+    setIngestStatus("Indexing public GitHub repository AST…");
+    setError(null);
+    try {
+      const data = await loadGitHubProject(githubUrl.trim());
+      const keys = Object.keys(data.files).sort();
+      setProjectName(
+        `GitHub: ${data.repo}${data.pr_number ? ` #${data.pr_number}` : ""} (${data.total_files_indexed} .py files)`
+      );
+      setFiles(data.files);
+      setActiveFile(keys[0] ?? "");
+      if (data.diff) setDiff(data.diff);
+      setIssue(
+        data.pr_number
+          ? `Evaluate GitHub PR #${data.pr_number} on ${data.repo}`
+          : `Evaluate edit on ${data.repo} (${data.ast_summary.total_defined_symbols} symbols indexed)`
+      );
+      setCustomSteps([]);
+      const topSym = data.top_high_fan_in_symbols[0];
+      setIngestStatus(
+        `Indexed ${data.total_files_indexed} .py files · ${data.ast_summary.cross_file_edges} AST edges` +
+          (topSym ? ` · top symbol ${topSym.symbol} (${topSym.fan_in} callers)` : "")
+      );
+      setDirty(true);
+    } catch (err: unknown) {
+      setIngestStatus(err instanceof Error ? err.message : "Could not load GitHub project");
+    } finally {
+      setIngesting(false);
+    }
+  };
+
+  // 3. Secondary Quick-Start: Real held-out SWE-agent issue snapshot
+  const handleLoadSweIssue = (instId: string) => {
+    const found = trajectories.find((t) => t.instance_id === instId);
+    if (!found) return;
+    const nodeWithDiff = found.nodes.find((n) => n.diff_excerpt.trim().length > 10) ?? found.nodes[0];
+    setProjectName(`SWE-agent Snapshot: ${found.instance_id} (${found.repo})`);
+    setIssue(`Held-out issue ${found.instance_id} on ${found.repo}: ${nodeWithDiff?.action_summary ?? ""}`);
+    if (nodeWithDiff?.diff_excerpt) {
+      setDiff(nodeWithDiff.diff_excerpt);
+    }
+    setCustomSteps([]);
+    setIngestStatus(`Loaded real held-out SWE-agent issue ${found.instance_id}. Click Run Foresight.`);
+    setDirty(true);
+    setShowSweSamples(false);
+  };
+
+  const handleAppendFollowUp = async () => {
+    if (!selectedNodeId || !followUpSummary.trim()) return;
+    const next = [
+      ...customSteps,
+      {
+        parent_node_id: selectedNodeId,
+        action_summary: followUpSummary.trim(),
+        proposed_diff: followUpDiff.trim() || diff,
+      },
+    ];
+    setCustomSteps(next);
+    setFollowUpSummary("");
+    setFollowUpDiff("");
+    await handleRunForesight(next);
+  };
+
+  // Layout for Live Multi-Branch Future Tree SVG
+  const treeLayout = useMemo(() => {
+    if (!result) return null;
+    const laneMap: Record<string, number> = {
+      root: 1,
+      branch_1: 0,
+      branch_2: 1,
+      branch_3: 2,
+    };
+    const pos = new Map<string, { x: number; y: number; node: BranchTreeNode }>();
+    const padX = 76;
+    const colGap = 158;
+    const rowGap = 92;
+    const padY = 58;
+
+    result.tree_nodes.forEach((n) => {
+      const lane = laneMap[n.branch_id] ?? 1;
+      pos.set(n.node_id, {
+        x: padX + n.step_idx * colGap,
+        y: padY + lane * rowGap,
+        node: n,
+      });
+    });
+    const maxStep = Math.max(2, ...result.tree_nodes.map((n) => n.step_idx));
+    return {
+      pos,
+      width: Math.max(560, padX * 2 + maxStep * colGap + 40),
+      height: 295,
+    };
+  }, [result]);
+
+  const selectedNode = useMemo(
+    () => result?.tree_nodes.find((n) => n.node_id === selectedNodeId) ?? null,
+    [result, selectedNodeId]
+  );
+
+  const deltaMessage = useMemo(() => {
+    if (!result) return null;
+    const s = result.summary;
+    const parts = [
+      `Run #${runCount}`,
+      `${result.elapsed_ms} ms`,
+      `Branch 1: ${s.branch1_decision}`,
+      `${s.backtracks} backtrack(s)`,
+      `${s.estimated_tokens_saved.toLocaleString()} est. tokens saved`,
+    ];
+    if (prevSummary && prevSummary.branch1_decision !== s.branch1_decision) {
+      parts.splice(2, 1, `Branch 1 flipped ${prevSummary.branch1_decision} → ${s.branch1_decision}`);
+    }
+    return parts.join("  ·  ");
+  }, [result, prevSummary, runCount]);
 
   return (
     <div>
-      {/* Top Preset Strip */}
-      <div className="preset-strip">
-        <div className="preset-group">
-          {PRESETS.map((p) => (
+      {/* Real User-Project Ingestion Bar */}
+      <section className="panel" style={{ marginBottom: 20, padding: 16 }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            marginBottom: 12,
+          }}
+        >
+          <div>
+            <div className="field-label" style={{ margin: 0 }}>
+              Active Python Project
+            </div>
+            <div className="mono" style={{ fontSize: "0.86rem", color: "var(--ink-white)", marginTop: 2 }}>
+              {projectName}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <label className="btn-primary" style={{ padding: "7px 14px", fontSize: "0.8rem" }}>
+              Select Local Python Folder
+              <input
+                type="file"
+                multiple
+                webkitdirectory=""
+                onChange={(e) => void handleFolderUpload(e)}
+                hidden
+              />
+            </label>
+
             <button
-              key={p.id}
               type="button"
-              className={`preset-block ${presetId === p.id ? "active" : ""}`}
-              onClick={() => applyPreset(p)}
+              className="btn-secondary"
+              onClick={() => setShowSweSamples((s) => !s)}
             >
-              <span className="mono" style={{ color: "var(--pencil-mid)" }}>
-                {p.index} ·
-              </span>
-              <span>{p.label}</span>
-              <span className={`tag ${p.expected === "VETO" ? "veto" : p.expected === "COMMIT" ? "commit" : ""}`}>
-                {p.expected}
-              </span>
+              Or load a real SWE-bench issue ▾
             </button>
-          ))}
+          </div>
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <label className="btn-secondary">
-            Upload .diff
-            <input type="file" accept=".diff,.patch,.txt" onChange={handleDiffUpload} hidden />
-          </label>
+        {/* Public GitHub Repo / PR URL Input */}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input
+            aria-label="Public GitHub repository or PR URL"
+            type="url"
+            className="text-input"
+            style={{ flex: 1, minWidth: 260 }}
+            placeholder="https://github.com/owner/repo  or  https://github.com/owner/repo/pull/123"
+            value={githubUrl}
+            onChange={(e) => setGithubUrl(e.target.value)}
+          />
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => setShowPrLoader((prev) => !prev)}
+            disabled={ingesting}
+            onClick={() => void handleLoadGitHub()}
           >
-            Load GitHub PR
+            {ingesting ? "Indexing…" : "Load GitHub Repo / PR"}
           </button>
         </div>
-      </div>
 
-      {showPrLoader && (
-        <div className="panel" style={{ marginBottom: 20, padding: 14 }}>
-          <label htmlFor="pr-url-input" className="field-label">
-            Public GitHub PR URL
-          </label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input
-              id="pr-url-input"
-              type="url"
-              className="text-input"
-              placeholder="https://github.com/owner/repo/pull/123"
-              value={prUrl}
-              onChange={(e) => setPrUrl(e.target.value)}
-            />
-            <button type="button" className="btn-secondary" onClick={() => void handleFetchPR()}>
-              Fetch
-            </button>
+        {showSweSamples && trajectories.length > 0 && (
+          <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {trajectories.slice(0, 4).map((t) => (
+              <button
+                key={t.instance_id}
+                type="button"
+                className="file-tab"
+                onClick={() => handleLoadSweIssue(t.instance_id)}
+              >
+                {t.instance_id} ({t.repo})
+              </button>
+            ))}
           </div>
-          {prStatus && (
-            <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 6 }}>
-              {prStatus}
-            </div>
+        )}
+
+        {ingestStatus && (
+          <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 8 }}>
+            {ingestStatus}
+          </div>
+        )}
+      </section>
+
+      {/* Run Delta Bar */}
+      {deltaMessage && (
+        <div className="delta-bar" data-testid="run-delta-bar">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span className="fremen-dot" />
+            <span>{deltaMessage}</span>
+          </span>
+          {dirty && (
+            <span className="dirty-pill">
+              <span className="fremen-dot" /> Unsaved changes — click Run Foresight
+            </span>
           )}
         </div>
       )}
 
       {/* 2-Column Workspace */}
       <div className="workspace-grid">
-        {/* Left Column: Inputs */}
+        {/* Left Column: Project Files, Diff, & Explicit Gate Sliders */}
         <section className="panel">
           <div className="field-group">
             <label htmlFor="issue-input" className="field-label">
-              Issue Description
+              Task / Issue Description
             </label>
             <input
               id="issue-input"
               type="text"
               className="text-input"
               value={issue}
-              onChange={(e) => setIssue(e.target.value)}
+              onChange={(e) => {
+                setIssue(e.target.value);
+                markDirty();
+              }}
             />
           </div>
 
           <div className="field-group">
-            <span className="field-label">Mini-Repo Python Files</span>
+            <span className="field-label">Project Python Files ({Object.keys(files).length})</span>
             <div className="file-tabs">
-              {Object.keys(files).map((fname) => (
-                <button
-                  key={fname}
-                  type="button"
-                  className={`file-tab ${activeFile === fname ? "active" : ""}`}
-                  onClick={() => setActiveFile(fname)}
-                >
-                  {fname}
-                </button>
-              ))}
+              {Object.keys(files)
+                .slice(0, 12)
+                .map((fname) => (
+                  <button
+                    key={fname}
+                    type="button"
+                    className={`file-tab ${activeFile === fname ? "active" : ""}`}
+                    onClick={() => setActiveFile(fname)}
+                  >
+                    {fname}
+                  </button>
+                ))}
             </div>
             <textarea
-              aria-label="Repository file editor"
+              aria-label="Project Python file editor"
               className="code-editor"
               rows={5}
               value={files[activeFile] ?? ""}
-              onChange={(e) => setFiles({ ...files, [activeFile]: e.target.value })}
+              onChange={(e) => {
+                setFiles({ ...files, [activeFile]: e.target.value });
+                markDirty();
+              }}
             />
           </div>
 
@@ -381,13 +432,16 @@ export const LiveSandbox: React.FC = () => {
             <textarea
               id="diff-editor"
               className="code-editor"
-              rows={8}
+              rows={7}
               value={diff}
-              onChange={(e) => setDiff(e.target.value)}
+              onChange={(e) => {
+                setDiff(e.target.value);
+                markDirty();
+              }}
             />
           </div>
 
-          <div className="slider-grid">
+          <div className="slider-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             <div className="slider-box">
               <div className="slider-head">
                 <label htmlFor="delta-veto-slider">δ_veto</label>
@@ -398,11 +452,14 @@ export const LiveSandbox: React.FC = () => {
               <input
                 id="delta-veto-slider"
                 type="range"
-                min={0.02}
-                max={0.3}
+                min={0.01}
+                max={0.35}
                 step={0.005}
                 value={deltaVeto}
-                onChange={(e) => setDeltaVeto(Number(e.target.value))}
+                onChange={(e) => {
+                  setDeltaVeto(Number(e.target.value));
+                  markDirty();
+                }}
               />
             </div>
 
@@ -416,11 +473,14 @@ export const LiveSandbox: React.FC = () => {
               <input
                 id="sigma-fork-slider"
                 type="range"
-                min={0.005}
-                max={0.1}
+                min={0.002}
+                max={0.2}
                 step={0.002}
                 value={sigmaFork}
-                onChange={(e) => setSigmaFork(Number(e.target.value))}
+                onChange={(e) => {
+                  setSigmaFork(Number(e.target.value));
+                  markDirty();
+                }}
               />
             </div>
 
@@ -438,7 +498,31 @@ export const LiveSandbox: React.FC = () => {
                 max={80000}
                 step={2000}
                 value={tokenBudget}
-                onChange={(e) => setTokenBudget(Number(e.target.value))}
+                onChange={(e) => {
+                  setTokenBudget(Number(e.target.value));
+                  markDirty();
+                }}
+              />
+            </div>
+
+            <div className="slider-box">
+              <div className="slider-head">
+                <label htmlFor="nmax-slider">Backtrack Cap (N_max)</label>
+                <span className="mono" style={{ color: "var(--ink-white)" }}>
+                  {nMax}
+                </span>
+              </div>
+              <input
+                id="nmax-slider"
+                type="range"
+                min={1}
+                max={4}
+                step={1}
+                value={nMax}
+                onChange={(e) => {
+                  setNMax(Number(e.target.value));
+                  markDirty();
+                }}
               />
             </div>
           </div>
@@ -448,176 +532,230 @@ export const LiveSandbox: React.FC = () => {
             className="btn-primary"
             style={{ width: "100%" }}
             disabled={loading}
-            onClick={() => void runEvaluation(issue, files, diff, prior, deltaVeto, sigmaFork, tokenBudget)}
+            onClick={() => void handleRunForesight()}
           >
-            {loading ? "Evaluating…" : "Run Foresight"}
+            {dirty && !loading && <span className="fremen-dot" />}
+            <span>{loading ? "Running Foresight Tree…" : "Run Foresight"}</span>
           </button>
         </section>
 
-        {/* Right Column: Live Engine Output */}
+        {/* Right Column: Live Multi-Branch Future Tree + Node Inspector + AST Call-Graph */}
         <section className="panel">
           {error && (
-            <div className="verdict-banner veto" style={{ marginBottom: 16 }}>
+            <div className="verdict-banner veto" style={{ marginBottom: 14 }}>
               <span style={{ color: "var(--veto-red)", fontSize: "0.85rem" }}>{error}</span>
             </div>
           )}
 
-          {result ? (
+          {!result ? (
+            <div style={{ padding: "28px 12px", textAlign: "center" }}>
+              <p style={{ margin: "0 0 8px", color: "var(--ink-white)", fontWeight: 500 }}>
+                Ready to evaluate {Object.keys(files).length} Python files
+              </p>
+              <p style={{ margin: "0 0 18px", color: "var(--pencil-light)", fontSize: "0.86rem" }}>
+                Click <strong>Run Foresight</strong> to build the live 3-branch lookahead tree
+                (Direct Edit vs. Test-First Steered vs. Unsteered Drift Trap) using the real
+                5-model PRM and Python AST call-graph.
+              </p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void handleRunForesight()}
+              >
+                <span className="fremen-dot" />
+                <span>Run Foresight</span>
+              </button>
+            </div>
+          ) : (
             <>
-              <div className={`verdict-banner ${verdictClass}`} data-testid="live-decision-banner">
-                <div className="verdict-head">
-                  <div>
-                    <div className="verdict-word" style={{ color: result.decision === "VETO" ? "var(--veto-red)" : "var(--ink-white)" }}>
-                      {result.decision === "VETO" ? (
-                        <span className="crimson-dot" />
-                      ) : (
-                        <span className="fremen-dot" />
-                      )}
-                      <span>{result.decision}</span>
-                    </div>
-                    <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
-                      Real 5-Model PRM · live ast.parse()
-                    </div>
-                  </div>
-                  <div className="mono" style={{ fontSize: "0.76rem", color: "var(--pencil-light)", textAlign: "right" }}>
-                    ΔV {result.advantage >= 0 ? "+" : ""}
-                    {result.advantage.toFixed(4)}
-                    <br />
-                    σ {result.sigma.toFixed(4)}
-                  </div>
-                </div>
-                <p style={{ margin: "10px 0 0", fontSize: "0.85rem", color: "var(--pencil-bright)" }}>
-                  {result.reason}
-                </p>
+              {/* Live 2D Multi-Branch Future Tree SVG */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <span className="field-label" style={{ margin: 0 }}>
+                  Live 3-Branch Foresight Lookahead Tree
+                </span>
+                <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
+                  {result.model_source} · Recommended: {result.summary.recommended_branch}
+                </span>
               </div>
 
-              {/* Live 2D Monochrome AST Call-Graph SVG */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span className="field-label" style={{ margin: 0 }}>
-                    Live 2D AST Call-Graph
-                  </span>
-                  <span className="mono" style={{ fontSize: "0.74rem", color: "var(--pencil-light)" }}>
-                    AST {result.ast_parse_ok ? "OK" : "SYNTAX ERROR"} · {result.call_graph_fan_in} caller(s)
-                  </span>
-                </div>
-                <svg
-                  role="img"
-                  aria-label="Live AST Call-Graph Blast Radius"
-                  width="100%"
-                  viewBox="0 0 520 180"
-                  style={{ background: "#080808", border: "1px solid var(--pencil-faint)", borderRadius: 2 }}
-                >
-                  {modifiedNodes.slice(0, 2).map((mfile, i) => {
-                    const y = 46 + i * 54;
-                    return (
-                      <g key={`mod-${mfile}`}>
-                        <rect
-                          x={16}
-                          y={y - 16}
-                          width={170}
-                          height={32}
-                          rx={2}
-                          fill="#141414"
-                          stroke={result.ast_parse_ok ? "#d4d4d4" : "#dc2626"}
-                          strokeWidth={1.2}
-                          strokeDasharray={result.ast_parse_ok ? undefined : "4 3"}
-                        />
-                        <circle cx={28} cy={y} r={3} fill={result.ast_parse_ok ? "#1d6fff" : "#dc2626"} />
-                        <text x={38} y={y + 4} fill="#ffffff" fontSize="11" fontFamily="var(--font-mono)">
-                          {mfile.slice(0, 19)}
-                        </text>
-                      </g>
-                    );
-                  })}
+              {treeLayout && (
+                <div style={{ overflowX: "auto", marginBottom: 14 }}>
+                  <svg
+                    role="img"
+                    aria-label="Live Multi-Branch Foresight Tree"
+                    width={treeLayout.width}
+                    height={treeLayout.height}
+                    style={{
+                      display: "block",
+                      background: "#232428",
+                      border: "1px solid var(--pencil-faint)",
+                      borderRadius: 2,
+                    }}
+                  >
+                    {/* Branch lane labels */}
+                    <text x={14} y={24} fill="#b5bac1" fontSize="9.5" fontFamily="var(--font-mono)">
+                      B1 · Your Edit ({result.summary.branch1_decision})
+                    </text>
+                    <text x={14} y={118} fill="#ffffff" fontSize="9.5" fontFamily="var(--font-mono)">
+                      B2 · Test-First ({result.summary.branch2_decision})
+                    </text>
+                    <text x={14} y={212} fill="#ef4444" fontSize="9.5" fontFamily="var(--font-mono)">
+                      B3 · Drift Trap ({result.summary.branch3_decision})
+                    </text>
 
-                  {callerNodes.length > 0 ? (
-                    callerNodes.slice(0, 4).map((cfile, j) => {
-                      const cy = 28 + j * 40;
-                      const edge = result.caller_edges.find((e) => e.source === cfile);
+                    {/* Tree Edges */}
+                    {result.tree_edges.map((e, idx) => {
+                      const src = treeLayout.pos.get(e.source);
+                      const dst = treeLayout.pos.get(e.target);
+                      if (!src || !dst) return null;
+                      const isBt = e.kind === "backtrack";
+                      const isCut = e.kind === "cutoff_trap";
+                      const midX = (src.x + dst.x) / 2;
+                      const d = isBt
+                        ? `M ${src.x} ${src.y + 12} Q ${midX} ${src.y + 48}, ${dst.x} ${dst.y + 12}`
+                        : `M ${src.x} ${src.y} C ${midX} ${src.y}, ${midX} ${dst.y}, ${dst.x} ${dst.y}`;
                       return (
-                        <g key={`caller-${cfile}`}>
-                          <line
-                            x1={186}
-                            y1={46}
-                            x2={326}
-                            y2={cy}
-                            stroke={result.decision === "VETO" ? "#dc2626" : "#6e6e6e"}
-                            strokeWidth={1.2}
-                            strokeDasharray={result.decision === "VETO" ? "4 3" : undefined}
+                        <path
+                          key={`e-${idx}`}
+                          d={d}
+                          fill="none"
+                          stroke={isCut || isBt ? "#ef4444" : e.kind === "blind_spot" ? "#80848e" : "#dbdee1"}
+                          strokeWidth={isBt ? 1.3 : 1.8}
+                          strokeDasharray={isCut || isBt ? "4 3" : e.kind === "blind_spot" ? "2 3" : undefined}
+                        />
+                      );
+                    })}
+
+                    {/* Interactive Tree Nodes */}
+                    {Array.from(treeLayout.pos.values()).map(({ x, y, node }) => {
+                      const isSel = node.node_id === selectedNodeId;
+                      const isCut = node.branch_type === "cutoff_trap";
+                      const stroke = isSel
+                        ? "#1d6fff"
+                        : isCut
+                          ? "#ef4444"
+                          : node.branch_type === "passing_path"
+                            ? "#ffffff"
+                            : "#80848e";
+                      return (
+                        <g
+                          key={node.node_id}
+                          transform={`translate(${x}, ${y})`}
+                          onClick={() => setSelectedNodeId(node.node_id)}
+                          style={{ cursor: "pointer" }}
+                          data-testid={`branch-node-${node.node_id}`}
+                        >
+                          <circle
+                            r={isSel ? 16 : 13}
+                            fill="#2b2d31"
+                            stroke={stroke}
+                            strokeWidth={isSel ? 2.5 : 1.6}
+                            strokeDasharray={isCut ? "3 2" : undefined}
                           />
-                          {edge && (
-                            <text
-                              x={256}
-                              y={(46 + cy) / 2 - 3}
-                              textAnchor="middle"
-                              fill="#a3a3a3"
-                              fontSize="9"
-                              fontFamily="var(--font-mono)"
-                            >
-                              {edge.symbol}()
-                            </text>
-                          )}
-                          <rect
-                            x={326}
-                            y={cy - 14}
-                            width={176}
-                            height={28}
-                            rx={2}
-                            fill="#0f0f0f"
-                            stroke={result.decision === "VETO" ? "#dc2626" : "#383838"}
-                            strokeWidth={1.1}
-                            strokeDasharray={result.decision === "VETO" ? "4 3" : undefined}
-                          />
-                          <text x={338} y={cy + 4} fill="#d4d4d4" fontSize="10.5" fontFamily="var(--font-mono)">
-                            {cfile.slice(0, 21)}
+                          {isSel && <circle cx={0} cy={-21} r={3} fill="#1d6fff" />}
+                          <text y={3.5} textAnchor="middle" fill="#ffffff" fontSize="9.5" fontFamily="var(--font-mono)">
+                            {Math.round(node.p_pass * 100)}
+                          </text>
+                          <text y={28} textAnchor="middle" fill="#b5bac1" fontSize="8.5" fontFamily="var(--font-mono)">
+                            {node.gate_action}
                           </text>
                         </g>
                       );
-                    })
-                  ) : (
-                    <text x={355} y={92} textAnchor="middle" fill="#6e6e6e" fontSize="11" fontFamily="var(--font-mono)">
-                      No external caller files impacted (fan-in = 0)
-                    </text>
-                  )}
-                </svg>
-              </div>
-
-              {/* 4 Legible Metric Blocks (2x2 Grid) */}
-              <div className="metric-grid-2x2">
-                <div className="metric-cell">
-                  <div className="metric-cell-label">Test Survival (p_pass)</div>
-                  <div className="metric-cell-val">{(result.p_pass * 100).toFixed(1)}%</div>
+                    })}
+                  </svg>
                 </div>
-                <div className="metric-cell">
-                  <div className="metric-cell-label">Regression Risk (p_reg)</div>
-                  <div
-                    className="metric-cell-val"
-                    style={{ color: result.p_reg > 0.35 ? "var(--veto-red)" : "var(--ink-white)" }}
-                  >
-                    {(result.p_reg * 100).toFixed(1)}%
-                  </div>
-                </div>
-                <div className="metric-cell">
-                  <div className="metric-cell-label">Blast Radius (Callers)</div>
-                  <div className="metric-cell-val">{result.call_graph_fan_in} files</div>
-                </div>
-                <div className="metric-cell">
-                  <div className="metric-cell-label">Uncertainty (σ) · Src/Test</div>
-                  <div className="metric-cell-val">
-                    ±{result.sigma.toFixed(3)} · {result.source_diff_lines}/{result.test_diff_lines}
-                  </div>
-                </div>
-              </div>
-
-              {result.backtrack_preview && (
-                <pre className="backtrack-box">{result.backtrack_preview}</pre>
               )}
+
+              {/* Selected Node Inspector */}
+              {selectedNode && (
+                <div className="verdict-banner" style={{ marginBottom: 14 }}>
+                  <div className="verdict-head">
+                    <div>
+                      <strong className="mono" style={{ color: "var(--ink-white)" }}>
+                        {selectedNode.node_id} · {selectedNode.branch_label}
+                      </strong>
+                      <div style={{ fontSize: "0.84rem", color: "var(--pencil-bright)", marginTop: 3 }}>
+                        {selectedNode.action_summary}
+                      </div>
+                    </div>
+                    <span className={`tag ${selectedNode.branch_type === "cutoff_trap" ? "veto" : "commit"}`}>
+                      {selectedNode.gate_action}
+                    </span>
+                  </div>
+                  <p style={{ margin: "8px 0 0", fontSize: "0.8rem", color: "var(--pencil-light)" }}>
+                    {selectedNode.reason}
+                  </p>
+
+                  <div className="metric-grid-2x2">
+                    <div className="metric-cell">
+                      <div className="metric-cell-label">Test Survival (p_pass)</div>
+                      <div className="metric-cell-val">{(selectedNode.p_pass * 100).toFixed(1)}%</div>
+                    </div>
+                    <div className="metric-cell">
+                      <div className="metric-cell-label">Regression Risk (p_reg)</div>
+                      <div className="metric-cell-val">{(selectedNode.p_reg * 100).toFixed(1)}%</div>
+                    </div>
+                    <div className="metric-cell">
+                      <div className="metric-cell-label">AST Callers / Hygiene</div>
+                      <div className="metric-cell-val">
+                        {selectedNode.call_graph_fan_in} · {(selectedNode.q_hygiene * 100).toFixed(0)}%
+                      </div>
+                    </div>
+                    <div className="metric-cell">
+                      <div className="metric-cell-label">σ / V_retry</div>
+                      <div className="metric-cell-val">
+                        ±{selectedNode.sigma.toFixed(3)} /{" "}
+                        {selectedNode.v_retry !== null ? selectedNode.v_retry.toFixed(3) : "—"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedNode.backtrack_summary && (
+                    <pre className="backtrack-box">{selectedNode.backtrack_summary}</pre>
+                  )}
+
+                  {/* Interactive Follow-Up Edit Appending */}
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--pencil-faint)" }}>
+                    <div className="field-label" style={{ marginBottom: 6 }}>
+                      Grow Tree: Append Follow-Up Edit from {selectedNode.node_id}
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input
+                        type="text"
+                        className="text-input"
+                        placeholder="Describe next step (e.g. Add null guard in cli/main.py)"
+                        value={followUpSummary}
+                        onChange={(e) => setFollowUpSummary(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleAppendFollowUp()}
+                        disabled={!followUpSummary.trim() || loading}
+                      >
+                        Append &amp; Run
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact AST Call-Graph Summary */}
+              <div className="metric-cell">
+                <div className="metric-cell-label">
+                  Repo AST Call-Graph ({result.call_graph_fan_in} impacted callers · AST{" "}
+                  {result.ast_parse_ok ? "VALID" : "SYNTAX ERROR"})
+                </div>
+                <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 6 }}>
+                  {result.caller_edges.length > 0
+                    ? result.caller_edges
+                        .slice(0, 6)
+                        .map((e) => `${e.source} → ${e.target}:${e.symbol}()`)
+                        .join("  ·  ")
+                    : "No cross-file callers impacted for the edited symbol."}
+                </div>
+              </div>
             </>
-          ) : (
-            <p className="mono" style={{ color: "var(--pencil-mid)", fontSize: "0.82rem" }}>
-              Running live Pre-Commit evaluation…
-            </p>
           )}
         </section>
       </div>

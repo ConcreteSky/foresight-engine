@@ -14,7 +14,7 @@ import { LiveSandbox } from "./components/LiveSandbox";
 import { NodeInspector } from "./components/NodeInspector";
 import { OnboardingIntro } from "./components/OnboardingIntro";
 import { ReplayComparison } from "./components/ReplayComparison";
-import { SandwormCornerArt, SandwormMawMark } from "./components/ShaiHuludArt";
+import { SandwormBackdrop, SandwormMawMark } from "./components/ShaiHuludArt";
 
 type ActiveTab = "live" | "replays" | "benchmarks";
 
@@ -89,7 +89,7 @@ export default function App() {
 
   return (
     <div className="app-wrapper">
-      <SandwormCornerArt variant="workspace" />
+      <SandwormBackdrop variant="workspace" />
 
       <header className="app-header">
         <div className="app-header-inner">
@@ -141,7 +141,7 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        {tab === "live" && <LiveSandbox />}
+        {tab === "live" && <LiveSandbox trajectories={trajectories} />}
 
         {tab === "replays" && (
           <div>
