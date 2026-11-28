@@ -142,7 +142,7 @@ def export_artifacts(
                     "ruff_new_errors": int(rec.get("ruff_new_errors", 0)),
                     "gate_action": gate.action,
                     "ground_truth_resolved": resolved,
-                    "diff_excerpt": str(rec.get("diff_excerpt", ""))[:400],
+                    "diff_excerpt": str(rec.get("diff_excerpt", ""))[:180],
                 }
                 nodes.append(node_payload)
                 parent_id = node_id
@@ -275,10 +275,10 @@ def export_artifacts(
     }
 
     (artifacts_dir / "trajectories.json").write_text(
-        json.dumps(trajectories_payload, indent=2), encoding="utf-8"
+        json.dumps(trajectories_payload, separators=(",", ":")), encoding="utf-8"
     )
     (artifacts_dir / "replays.json").write_text(
-        json.dumps(replays_payload, indent=2), encoding="utf-8"
+        json.dumps(replays_payload, separators=(",", ":")), encoding="utf-8"
     )
     (artifacts_dir / "benchmarks.json").write_text(
         json.dumps(benchmarks_payload, indent=2), encoding="utf-8"

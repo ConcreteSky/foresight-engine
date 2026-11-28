@@ -131,12 +131,14 @@ python -m venv .venv
 pip install -e ".[dev]"
 pytest
 
-# Full local CPU pipeline (684 real trajectories across 94 repos)
-python scripts/download_trajectories.py --max-issues 120 --max-trajectories 720 --max-rollouts-per-issue 6 --max-scan 8000
-python scripts/extract_features.py --db-path data/foresight.duckdb --out-parquet data/step_features.parquet
-python scripts/train_ensemble.py --features data/step_features.parquet --out-dir checkpoints
+# Full local CPU pipeline (350 issues / 2,027 real trajectories across 250 repos)
+python scripts/download_trajectories.py --max-issues 350 --max-trajectories 2100 --max-rollouts-per-issue 6 --max-scan 25000
+python scripts/extract_features.py --db-path data/foresight.duckdb --out-parquet data/step_features.parquet --mirrors-dir data/repo_mirrors
+python scripts/train_ensemble.py --features data/step_features.parquet --out-dir checkpoints --skip-neural
 python scripts/run_exp0b_benchmark.py --features data/step_features.parquet --out checkpoints/exp0b_benchmark.json
+python scripts/analyze_errors.py --features data/step_features.parquet --out-md docs/ERROR_ANALYSIS.md
 python scripts/export_web_artifacts.py --data-tier production --max-issues 15
+python scripts/generate_figures.py --artifacts-dir artifacts --out-dir docs/figures
 
 # Frontend tests & build
 cd frontend && npm ci && npm test && npm run build
