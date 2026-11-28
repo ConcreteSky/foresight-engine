@@ -43,15 +43,16 @@
   z-index: 0;
   overflow: hidden;
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   justify-content: center;
 }
 
 .worm-backdrop-svg {
   width: 100%;
-  min-width: 1100px;
-  height: auto;
-  animation: wormDrift 22s ease-in-out infinite;
+  height: 100%;
+  min-width: 100vw;
+  min-height: 100vh;
+  animation: wormDrift 26s ease-in-out infinite;
 }
 
 * {
