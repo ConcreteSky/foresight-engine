@@ -1,81 +1,81 @@
 {
   "data_tier": "local_cpu_baseline",
   "compute_env": "local_cpu",
-  "num_step_records": 43943,
-  "num_repos": 250,
+  "num_step_records": 188917,
+  "num_repos": 725,
   "hard_gate_0a_target_auroc": 0.72,
   "tabular_baseline": {
-    "overall_auroc": 0.6939,
-    "overall_auroc_no_aux": 0.6939,
+    "overall_auroc": 0.697,
+    "overall_auroc_no_aux": 0.697,
     "per_repo_auroc": {
-      "fold_1 (3 repos)": 0.7593,
-      "fold_2 (25 repos)": 0.7759,
-      "fold_3 (26 repos)": 0.6386,
-      "fold_4 (27 repos)": 0.704,
-      "fold_5 (28 repos)": 0.681,
-      "fold_6 (28 repos)": 0.7395,
-      "fold_7 (28 repos)": 0.7685,
-      "fold_8 (28 repos)": 0.6831,
-      "fold_9 (29 repos)": 0.6739,
-      "fold_10 (28 repos)": 0.6754
+      "fold_1 (26 repos)": 0.7132,
+      "fold_2 (62 repos)": 0.709,
+      "fold_3 (75 repos)": 0.7687,
+      "fold_4 (79 repos)": 0.7088,
+      "fold_5 (80 repos)": 0.6659,
+      "fold_6 (80 repos)": 0.7133,
+      "fold_7 (80 repos)": 0.6713,
+      "fold_8 (81 repos)": 0.6779,
+      "fold_9 (81 repos)": 0.7174,
+      "fold_10 (81 repos)": 0.6769
     },
-    "delta_veto": 0.04554,
-    "sigma_fork": 0.02221,
-    "veto_precision": 0.9869,
-    "base_failure_rate": 0.9418,
-    "veto_recall_on_fail": 0.1991,
-    "false_veto_rate_on_pass": 0.0426,
+    "delta_veto": 0.05048,
+    "sigma_fork": 0.01154,
+    "veto_precision": 0.9895,
+    "base_failure_rate": 0.9503,
+    "veto_recall_on_fail": 0.0881,
+    "false_veto_rate_on_pass": 0.0179,
     "fork_rate": 0.1499,
     "risk_coverage_curve": [
       {
         "coverage": 0.1,
-        "selective_risk": 0.018,
-        "max_sigma": 0.00218
+        "selective_risk": 0.0152,
+        "max_sigma": 0.00164
       },
       {
         "coverage": 0.2,
-        "selective_risk": 0.0203,
-        "max_sigma": 0.00348
+        "selective_risk": 0.0214,
+        "max_sigma": 0.00232
       },
       {
         "coverage": 0.3,
-        "selective_risk": 0.0269,
-        "max_sigma": 0.00478
+        "selective_risk": 0.0264,
+        "max_sigma": 0.00302
       },
       {
         "coverage": 0.4,
-        "selective_risk": 0.0324,
-        "max_sigma": 0.00616
+        "selective_risk": 0.0311,
+        "max_sigma": 0.00376
       },
       {
         "coverage": 0.5,
-        "selective_risk": 0.0374,
-        "max_sigma": 0.00794
+        "selective_risk": 0.0354,
+        "max_sigma": 0.00461
       },
       {
         "coverage": 0.6,
-        "selective_risk": 0.0428,
-        "max_sigma": 0.00986
+        "selective_risk": 0.0388,
+        "max_sigma": 0.00561
       },
       {
         "coverage": 0.7,
-        "selective_risk": 0.048,
-        "max_sigma": 0.01268
+        "selective_risk": 0.0427,
+        "max_sigma": 0.00694
       },
       {
         "coverage": 0.8,
-        "selective_risk": 0.0539,
-        "max_sigma": 0.01765
+        "selective_risk": 0.0461,
+        "max_sigma": 0.00942
       },
       {
         "coverage": 0.9,
-        "selective_risk": 0.0585,
-        "max_sigma": 0.02899
+        "selective_risk": 0.0486,
+        "max_sigma": 0.01476
       },
       {
         "coverage": 1.0,
-        "selective_risk": 0.0698,
-        "max_sigma": 0.25032
+        "selective_risk": 0.0513,
+        "max_sigma": 0.31437
       }
     ]
   },

@@ -246,6 +246,17 @@ def export_artifacts(
     neural_status = str(training_report.get("neural_ensemble", {}).get("status", ""))
     actual_compute_env = "cloud_gpu" if neural_status == "trained_cloud_gpu" else "local_cpu"
 
+    bootstrap_ci_path = artifacts_dir / "bootstrap_ci.json"
+    scaling_path = artifacts_dir / "exp0a" / "scaling_curve.json"
+    neural_path = artifacts_dir / "exp0a" / "neural_ensemble.json"
+    semantic_path = artifacts_dir / "exp0a" / "semantic_scalars_ablation.json"
+
+    if neural_path.exists():
+        n_data = json.loads(neural_path.read_text(encoding="utf-8"))
+        training_report["neural_ensemble"] = n_data.get(
+            "neural_ensemble", training_report.get("neural_ensemble", {})
+        )
+
     benchmarks_payload = {
         "data_tier": data_tier,
         "compute_env": actual_compute_env,
@@ -271,6 +282,15 @@ def export_artifacts(
         },
         "training_report": training_report,
         "four_way_benchmark": exp0b.get("summaries", {}),
+        "bootstrap_ci": (
+            json.loads(bootstrap_ci_path.read_text(encoding="utf-8"))
+            if bootstrap_ci_path.exists()
+            else None
+        ),
+        "scaling_curve": json.loads(scaling_path.read_text(encoding="utf-8")) if scaling_path.exists() else None,
+        "semantic_scalars_ablation": (
+            json.loads(semantic_path.read_text(encoding="utf-8")) if semantic_path.exists() else None
+        ),
         "token_budget": exp0b.get("token_budget", 40000.0),
     }
 

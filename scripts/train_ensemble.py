@@ -130,12 +130,89 @@ def train_and_calibrate(
     return report
 
 
+def _compute_ece(y_true: list[int], probs: list[float], n_bins: int = 10) -> float:
+    """Compute Expected Calibration Error (ECE) over equal-width bins."""
+    import numpy as np
+
+    y = np.asarray(y_true, dtype=np.float64)
+    p = np.clip(np.asarray(probs, dtype=np.float64), 0.0, 1.0)
+    if len(y) == 0:
+        return 0.0
+    ece = 0.0
+    for b in range(n_bins):
+        lo = b / n_bins
+        hi = (b + 1) / n_bins
+        mask = (p >= lo) & (p <= hi if b == n_bins - 1 else p < hi)
+        if np.any(mask):
+            ece += (float(np.sum(mask)) / len(y)) * abs(float(np.mean(y[mask])) - float(np.mean(p[mask])))
+    return round(float(ece), 4)
+
+
+def run_data_scaling_curve(
+    records: list[dict[str, Any]],
+    *,
+    scales: list[int],
+    out_path: Path,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Evaluate 5-model CPU TabularPRMEnsemble under 10-fold LORO across issue scales."""
+    import random
+
+    all_issues = sorted({str(r["instance_id"]) for r in records})
+    rng = random.Random(seed)
+    shuffled = list(all_issues)
+    rng.shuffle(shuffled)
+
+    cfg = ModelConfig(n_ensemble=5, use_aux_dynamics=True)
+    points: list[dict[str, Any]] = []
+    seen_counts: set[int] = set()
+
+    for target_n in scales:
+        eff_n = min(target_n, len(all_issues))
+        if eff_n <= 0 or eff_n in seen_counts:
+            continue
+        seen_counts.add(eff_n)
+        chosen = set(shuffled[:eff_n]) if eff_n < len(all_issues) else set(all_issues)
+        sub_recs = [r for r in records if str(r["instance_id"]) in chosen]
+
+        cal, oof = run_loro_calibration(
+            sub_recs,
+            model_factory=lambda: TabularPRMEnsemble(mode="pre", config=cfg),
+            gating_cfg=GatingConfig(),
+        )
+        y_bad = [int(r["y_silent_dogshit"]) for r in sub_recs]
+        p_bad = [1.0 - float(pred.p_pass) for pred in oof]
+        ece = _compute_ece(y_bad, p_bad)
+
+        trajs_by_id: dict[str, bool] = {}
+        for r in sub_recs:
+            trajs_by_id[str(r["rollout_id"])] = bool(r["resolved"])
+        points.append(
+            {
+                "scale_issues": eff_n,
+                "num_trajectories": len(trajs_by_id),
+                "num_resolved_trajectories": sum(1 for v in trajs_by_id.values() if v),
+                "num_steps": len(sub_recs),
+                "num_repos": len({str(r["repo"]) for r in sub_recs}),
+                "loro_auroc": cal.overall_auroc,
+                "veto_precision": cal.veto_precision,
+                "ece": ece,
+            }
+        )
+
+    payload = {"seed": seed, "compute_env": "local_cpu", "points": points}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return payload
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train PRM ensemble and run LORO calibration.")
     parser.add_argument("--features", default="data/step_features.parquet")
     parser.add_argument("--out-dir", default="checkpoints")
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--skip-neural", action="store_true")
+    parser.add_argument("--scaling-curve-out", default="", help="Optional path for scaling_curve.json.")
     args = parser.parse_args()
 
     report = train_and_calibrate(
@@ -144,6 +221,15 @@ def main() -> int:
         smoke_test=args.smoke_test,
         run_neural=not args.skip_neural,
     )
+    if args.scaling_curve_out and not args.smoke_test:
+        recs = TrajectoryStore.read_features_parquet(Path(args.features))
+        n_issues = len({str(r["instance_id"]) for r in recs})
+        scaling = run_data_scaling_curve(
+            recs,
+            scales=[350, 750, n_issues],
+            out_path=Path(args.scaling_curve_out),
+        )
+        report["scaling_curve"] = scaling
     print(json.dumps(report, indent=2))
     return 0
 

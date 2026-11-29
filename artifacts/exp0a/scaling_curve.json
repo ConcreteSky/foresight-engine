@@ -1,0 +1,36 @@
+{
+  "seed": 42,
+  "compute_env": "local_cpu",
+  "points": [
+    {
+      "scale_issues": 350,
+      "num_trajectories": 1994,
+      "num_resolved_trajectories": 205,
+      "num_steps": 43581,
+      "num_repos": 236,
+      "loro_auroc": 0.6619,
+      "veto_precision": 0.9761,
+      "ece": 0.0106
+    },
+    {
+      "scale_issues": 750,
+      "num_trajectories": 4293,
+      "num_resolved_trajectories": 449,
+      "num_steps": 93303,
+      "num_repos": 443,
+      "loro_auroc": 0.676,
+      "veto_precision": 0.9834,
+      "ece": 0.0107
+    },
+    {
+      "scale_issues": 1500,
+      "num_trajectories": 8570,
+      "num_resolved_trajectories": 828,
+      "num_steps": 188917,
+      "num_repos": 725,
+      "loro_auroc": 0.697,
+      "veto_precision": 0.9895,
+      "ece": 0.0102
+    }
+  ]
+}

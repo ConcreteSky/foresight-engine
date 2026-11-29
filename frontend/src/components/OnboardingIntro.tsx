@@ -3,9 +3,17 @@ import { SandwormBackdrop, SandwormMawMark } from "./ShaiHuludArt";
 
 interface OnboardingIntroProps {
   onContinue: () => void;
+  datasetStats?: {
+    num_trajectories: number;
+    num_repos: number;
+    num_issues: number;
+  } | null;
 }
 
-export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue }) => {
+export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue, datasetStats }) => {
+  const trajLabel = datasetStats
+    ? `${datasetStats.num_trajectories.toLocaleString()} SWE-agent trajectories across ${datasetStats.num_repos.toLocaleString()} repos`
+    : "real multi-rollout SWE-agent trajectories across hundreds of Python repos";
   return (
     <div className="intro-screen">
       <SandwormBackdrop variant="intro" />
@@ -35,8 +43,7 @@ export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue }) 
               <span>02 · PREDICT</span>
             </div>
             <p>
-              Runs a real 5-model Process Reward Model trained on 2,027 SWE-agent trajectories
-              across 250 repos.
+              Runs a real 5-model Process Reward Model trained on {trajLabel}.
             </p>
           </div>
 

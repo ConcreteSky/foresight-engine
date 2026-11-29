@@ -244,7 +244,7 @@ def _load_or_build_repo_graph(
                     ["git", "--git-dir", str(mirror_path), "worktree", "add", "--detach", str(wt_tmp), ref],
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=90,
                     check=False,
                 )
                 if proc.returncode != 0 and ref != "HEAD":
@@ -252,7 +252,7 @@ def _load_or_build_repo_graph(
                         ["git", "--git-dir", str(mirror_path), "worktree", "add", "--detach", str(wt_tmp), "HEAD"],
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        timeout=90,
                         check=False,
                     )
                 if proc.returncode == 0:
@@ -261,6 +261,8 @@ def _load_or_build_repo_graph(
                     )
                     mem_cache[key] = g
                     return g.clone()
+            except subprocess.TimeoutExpired:
+                pass
             finally:
                 subprocess.run(
                     ["git", "--git-dir", str(mirror_path), "worktree", "remove", "--force", str(wt_tmp)],
@@ -545,6 +547,91 @@ def extract_features_from_trajectories(
     return all_records
 
 
+def _extract_worker_chunk(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Worker entrypoint for ProcessPoolExecutor (CPU-only)."""
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    return extract_features_from_trajectories(
+        payload["trajs"],
+        cache_dir=Path(payload["cache_dir"]),
+        mirrors_dir=Path(payload["mirrors_dir"]) if payload["mirrors_dir"] else None,
+        clone_missing=False,
+        use_ruff=bool(payload["use_ruff"]),
+        swebench_meta=payload["swebench_meta"],
+    )
+
+
+def extract_features_parallel(
+    trajectories: list[dict[str, Any]],
+    *,
+    cache_dir: Path,
+    mirrors_dir: Path | None = None,
+    clone_missing: bool = False,
+    use_ruff: bool = False,
+    swebench_meta: dict[str, dict[str, str]] | None = None,
+    workers: int = 4,
+) -> list[dict[str, Any]]:
+    """Extract features in parallel across CPU workers grouped by repo for cache locality."""
+    if workers <= 1 or len(trajectories) < 32:
+        return extract_features_from_trajectories(
+            trajectories,
+            cache_dir=cache_dir,
+            mirrors_dir=mirrors_dir,
+            clone_missing=clone_missing,
+            use_ruff=use_ruff,
+            swebench_meta=swebench_meta,
+        )
+
+    from collections import defaultdict
+    from concurrent.futures import ProcessPoolExecutor
+
+    # Pre-warm base_commit AST disk caches once sequentially so workers never race on git worktree
+    if mirrors_dir is not None:
+        mem_cache: dict[tuple[str, str], ASTCallGraph] = {}
+        seen_keys: set[tuple[str, str]] = set()
+        sb = swebench_meta or {}
+        for t in trajectories:
+            iid = str(t["instance_id"])
+            repo = str(t["repo"])
+            bc = str(sb.get(iid, {}).get("base_commit") or t.get("base_commit") or "HEAD")
+            if (repo, bc) not in seen_keys:
+                seen_keys.add((repo, bc))
+                _load_or_build_repo_graph(
+                    repo=repo,
+                    base_commit=bc,
+                    mirrors_dir=mirrors_dir,
+                    cache_dir=cache_dir,
+                    clone_missing=clone_missing,
+                    mem_cache=mem_cache,
+                )
+
+    # Group trajectories by repo and round-robin assign repos to worker buckets
+    by_repo: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for t in trajectories:
+        by_repo[str(t["repo"])].append(t)
+    sorted_repos = sorted(by_repo.values(), key=len, reverse=True)
+    buckets: list[list[dict[str, Any]]] = [[] for _ in range(workers)]
+    for r_idx, r_trajs in enumerate(sorted_repos):
+        buckets[r_idx % workers].extend(r_trajs)
+
+    payloads = [
+        {
+            "trajs": b,
+            "cache_dir": str(cache_dir),
+            "mirrors_dir": str(mirrors_dir) if mirrors_dir else "",
+            "use_ruff": use_ruff,
+            "swebench_meta": swebench_meta or {},
+        }
+        for b in buckets
+        if b
+    ]
+
+    all_records: list[dict[str, Any]] = []
+    with ProcessPoolExecutor(max_workers=len(payloads)) as pool:
+        for chunk_recs in pool.map(_extract_worker_chunk, payloads):
+            all_records.extend(chunk_recs)
+    return all_records
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extract AST/diff/telemetry features into Parquet.")
     parser.add_argument("--db-path", default="data/foresight.duckdb")
@@ -558,6 +645,7 @@ def main() -> int:
         action="store_true",
         help="Align base_commit & gold_patch from SWE-bench.",
     )
+    parser.add_argument("--workers", type=int, default=4, help="CPU worker processes for extraction.")
     parser.add_argument("--limit", type=int, default=0, help="Optional limit on trajectories.")
     args = parser.parse_args()
 
@@ -565,13 +653,14 @@ def main() -> int:
     sb_meta = _load_swebench_meta() if args.align_swebench else {}
     with TrajectoryStore(Path(args.db_path)) as store:
         trajs = store.load_trajectories(limit=args.limit or None)
-        records = extract_features_from_trajectories(
+        records = extract_features_parallel(
             trajs,
             cache_dir=Path(args.cache_dir),
             mirrors_dir=mirrors_path,
             clone_missing=args.clone_missing,
             use_ruff=args.use_ruff,
             swebench_meta=sb_meta,
+            workers=max(1, args.workers),
         )
         if not records:
             print("Error: no step feature records extracted.", file=sys.stderr)

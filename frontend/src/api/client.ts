@@ -105,6 +105,46 @@ export interface BenchmarksResponse {
     }>;
   };
   four_way_benchmark?: Record<string, PolicyBenchmarkSummary>;
+  bootstrap_ci?: {
+    n_resamples: number;
+    seed: number;
+    num_issues: number;
+    policies: Record<
+      string,
+      {
+        clean_pass_rate: number;
+        clean_pass_ci95: [number, number];
+        raw_pass_rate: number;
+        raw_pass_ci95: [number, number];
+        regression_rate: number;
+        regression_ci95: [number, number];
+        mean_steps?: number;
+        mean_steps_ci95?: [number, number];
+      }
+    >;
+    paired_deltas?: Record<
+      string,
+      {
+        clean_pass: { delta: number; ci95: [number, number]; p_value: number };
+        regression: { delta: number; ci95: [number, number]; p_value: number };
+        mean_steps: { delta: number; ci95: [number, number]; p_value: number };
+      }
+    >;
+  } | null;
+  scaling_curve?: {
+    seed: number;
+    compute_env: string;
+    points: Array<{
+      scale_issues: number;
+      num_trajectories: number;
+      num_resolved_trajectories: number;
+      num_steps: number;
+      num_repos?: number;
+      loro_auroc: number;
+      veto_precision: number;
+      ece: number;
+    }>;
+  } | null;
   token_budget?: number;
 }
 

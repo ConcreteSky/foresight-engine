@@ -304,7 +304,7 @@ def plot_fig4_case_study(trajs: dict[str, Any], out_dir: Path) -> None:
     ax.set_ylabel("Pre-Commit Predicted Survival Probability p_pass (%)")
     ax.set_title(
         f"Real Held-Out Case Study: {chosen['instance_id']} ({chosen['repo']})\n"
-        "Pre-Commit World Model Trajectory Separating Golden Path from Unresolved Collapse"
+        "Pre-Commit Risk Trajectory Separating Golden Path from Unresolved Collapse"
     )
     ax.set_ylim(-2, 102)
     ax.grid(True, alpha=0.7)
@@ -313,8 +313,44 @@ def plot_fig4_case_study(trajs: dict[str, Any], out_dir: Path) -> None:
     _save_fig(fig, out_dir, "fig4_case_study_tree")
 
 
+def plot_fig5_data_scaling(art_dir: Path, out_dir: Path) -> None:
+    sc_path = art_dir / "exp0a" / "scaling_curve.json"
+    if not sc_path.exists():
+        return
+    sc = json.loads(sc_path.read_text(encoding="utf-8"))
+    pts = sc.get("points", [])
+    if len(pts) < 2:
+        return
+
+    xs = [int(p["scale_issues"]) for p in pts]
+    aurocs = [float(p["loro_auroc"]) for p in pts]
+    eces = [float(p["ece"]) for p in pts]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.0))
+    ax1.plot(xs, aurocs, marker="o", color=BLUE, linewidth=2.2)
+    for x, y in zip(xs, aurocs):
+        ax1.annotate(f"{y:.4f}", (x, y), xytext=(0, 8), textcoords="offset points", ha="center", fontsize=9)
+    ax1.set_xlabel("Held-Out Dataset Scale (Issues)")
+    ax1.set_ylabel("10-Fold LORO Cross-Repo AUROC")
+    ax1.set_title("A. Cross-Repo AUROC vs. Issue Scale")
+    ax1.set_ylim(max(0.55, min(aurocs) - 0.04), min(0.85, max(aurocs) + 0.04))
+    ax1.grid(True, alpha=0.7)
+
+    ax2.plot(xs, eces, marker="s", color=EMERALD, linewidth=2.2)
+    for x, y in zip(xs, eces):
+        ax2.annotate(f"{y:.4f}", (x, y), xytext=(0, 8), textcoords="offset points", ha="center", fontsize=9)
+    ax2.set_xlabel("Held-Out Dataset Scale (Issues)")
+    ax2.set_ylabel("Expected Calibration Error (ECE)")
+    ax2.set_title("B. Calibration Error (ECE) vs. Issue Scale")
+    ax2.set_ylim(0, max(eces) * 1.35 + 0.002)
+    ax2.grid(True, alpha=0.7)
+
+    fig.tight_layout()
+    _save_fig(fig, out_dir, "fig5_data_scaling")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate 4 publication-grade figures from artifacts/.")
+    parser = argparse.ArgumentParser(description="Generate figures from artifacts/.")
     parser.add_argument("--artifacts-dir", default="artifacts")
     parser.add_argument("--out-dir", default="docs/figures")
     args = parser.parse_args()
@@ -330,6 +366,7 @@ def main() -> int:
     plot_fig2_matched_token_benchmark(bench, out)
     plot_fig3_ablations(bench, out)
     plot_fig4_case_study(trajs, out)
+    plot_fig5_data_scaling(art, out)
 
     generated = sorted(p.name for p in out.glob("fig*.*"))
     print(json.dumps({"out_dir": str(out), "generated_files": generated}, indent=2))

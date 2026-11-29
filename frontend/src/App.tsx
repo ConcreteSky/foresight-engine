@@ -90,7 +90,12 @@ export default function App() {
   };
 
   if (showIntro) {
-    return <OnboardingIntro onContinue={dismissIntro} />;
+    return (
+      <OnboardingIntro
+        onContinue={dismissIntro}
+        datasetStats={benchmarks?.dataset_stats ?? null}
+      />
+    );
   }
 
   const currentTree = trajectories[selectedIssueIdx] ?? null;

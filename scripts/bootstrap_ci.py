@@ -45,15 +45,24 @@ def compute_bootstrap_cis(
     hi_idx = int(round(0.975 * (n_resamples - 1)))
 
     results: dict[str, Any] = {}
+    per_pol_vectors: dict[str, dict[str, list[float]]] = {}
     for pol in policies:
         rows = [by_pol_inst[pol][iid] for iid in common_ids]
-        clean_flags = [1 if (r["resolved"] and not r["had_regression"]) else 0 for r in rows]
-        raw_flags = [1 if r["resolved"] else 0 for r in rows]
-        reg_flags = [1 if r["had_regression"] else 0 for r in rows]
+        clean_flags = [1.0 if (r["resolved"] and not r["had_regression"]) else 0.0 for r in rows]
+        raw_flags = [1.0 if r["resolved"] else 0.0 for r in rows]
+        reg_flags = [1.0 if r["had_regression"] else 0.0 for r in rows]
+        step_vals = [float(r.get("steps_taken", 0)) for r in rows]
+        per_pol_vectors[pol] = {
+            "clean_pass": clean_flags,
+            "raw_pass": raw_flags,
+            "regression": reg_flags,
+            "mean_steps": step_vals,
+        }
 
         clean_dist = sorted(sum(clean_flags[i] for i in idx) / n for idx in draws)
         raw_dist = sorted(sum(raw_flags[i] for i in idx) / n for idx in draws)
         reg_dist = sorted(sum(reg_flags[i] for i in idx) / n for idx in draws)
+        step_dist = sorted(sum(step_vals[i] for i in idx) / n for idx in draws)
 
         results[pol] = {
             "num_issues": n,
@@ -63,13 +72,45 @@ def compute_bootstrap_cis(
             "raw_pass_ci95": [round(raw_dist[lo_idx], 4), round(raw_dist[hi_idx], 4)],
             "regression_rate": round(sum(reg_flags) / n, 4),
             "regression_ci95": [round(reg_dist[lo_idx], 4), round(reg_dist[hi_idx], 4)],
+            "mean_steps": round(sum(step_vals) / n, 2),
+            "mean_steps_ci95": [round(step_dist[lo_idx], 2), round(step_dist[hi_idx], 2)],
         }
+
+    # Paired bootstrap difference 95% CIs and two-sided paired p-values
+    pair_specs = [
+        ("foresight_tree_search", "matched_token_best_of_n"),
+        ("depth1_prm", "matched_token_best_of_n"),
+        ("foresight_tree_search", "depth1_prm"),
+    ]
+    paired_deltas: dict[str, Any] = {}
+    for pol_a, pol_b in pair_specs:
+        if pol_a not in per_pol_vectors or pol_b not in per_pol_vectors:
+            continue
+        key = f"{pol_a} - {pol_b}"
+        entry: dict[str, Any] = {}
+        for metric in ("clean_pass", "regression", "mean_steps"):
+            va = per_pol_vectors[pol_a][metric]
+            vb = per_pol_vectors[pol_b][metric]
+            diffs = [a - b for a, b in zip(va, vb)]
+            point = sum(diffs) / n
+            boot = sorted(sum(diffs[i] for i in idx) / n for idx in draws)
+            p_le0 = sum(1 for d in boot if d <= 0.0) / n_resamples
+            p_ge0 = sum(1 for d in boot if d >= 0.0) / n_resamples
+            p_two = min(1.0, 2.0 * min(p_le0, p_ge0))
+            digits = 2 if metric == "mean_steps" else 4
+            entry[metric] = {
+                "delta": round(point, digits),
+                "ci95": [round(boot[lo_idx], digits), round(boot[hi_idx], digits)],
+                "p_value": round(p_two, 4),
+            }
+        paired_deltas[key] = entry
 
     return {
         "n_resamples": n_resamples,
         "seed": seed,
         "num_issues": n,
         "policies": results,
+        "paired_deltas": paired_deltas,
     }
 
 

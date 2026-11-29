@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -159,12 +162,111 @@ def _run_docker_pytest(repo_dir: Path, docker_image: str, test_cmd: str) -> Exec
     )
 
 
+_TOK_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+
+
+def _rank_relevant_py_files(
+    work_repo: Path, problem_statement: str, top_k: int = 10
+) -> tuple[str, dict[str, str]]:
+    """BM25/TF-IDF lexical ranking against problem_statement -> (directory_tree, top_k {rel: code})."""
+    skip = {".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist"}
+    all_py = [
+        p
+        for p in sorted(work_repo.rglob("*.py"))
+        if not any(part in skip for part in p.parts)
+    ]
+    rel_paths = [str(p.relative_to(work_repo)).replace("\\", "/") for p in all_py]
+    tree_summary = "\n".join(rel_paths[:120])
+
+    query_toks = [t.lower() for t in _TOK_RE.findall(problem_statement)]
+    query_counts = Counter(query_toks)
+    docs: list[tuple[str, str, Counter[str], int]] = []
+    df: Counter[str] = Counter()
+
+    for p, rel in zip(all_py, rel_paths):
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        toks = [t.lower() for t in _TOK_RE.findall(rel + " " + text[:4000])]
+        c = Counter(toks)
+        for k in c:
+            df[k] += 1
+        docs.append((rel, text, c, len(toks)))
+
+    n_docs = max(1, len(docs))
+    avgdl = sum(d[3] for d in docs) / float(n_docs) or 1.0
+    k1, b = 1.5, 0.75
+
+    scored: list[tuple[float, str, str]] = []
+    for rel, text, c, dl in docs:
+        score = 0.0
+        for q, _ in query_counts.items():
+            tf = c.get(q, 0)
+            if tf == 0:
+                continue
+            idf = math.log((n_docs - df[q] + 0.5) / (df[q] + 0.5) + 1.0)
+            score += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / avgdl))
+        # Bonus if filename or stem appears directly in problem statement
+        if Path(rel).stem.lower() in problem_statement.lower():
+            score += 3.0
+        scored.append((score, rel, text))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    top_map = {rel: text for _, rel, text in scored[:top_k]}
+    return tree_summary, top_map
+
+
+def _prepare_docker_image_for_repo(
+    base_repo: Path,
+    *,
+    instance_id: str,
+    base_image: str,
+    use_swebench_images: bool,
+) -> tuple[str, str]:
+    """Return (docker_image, test_cmd) with pytest + repo dependencies installed and verified."""
+    if use_swebench_images:
+        sb_img = f"swebench/sweb.eval.x86_64.{instance_id.lower()}:latest"
+        return sb_img, "pytest -q"
+
+    tag = f"foresight-eval-{re.sub(r'[^a-z0-9_-]+', '-', instance_id.lower())[:48]}"
+    dockerfile = (
+        f"FROM {base_image}\n"
+        "WORKDIR /workspace\n"
+        "COPY . /workspace\n"
+        "RUN pip install --no-cache-dir -q pytest && "
+        "(pip install --no-cache-dir -q --no-build-isolation -e . || true)\n"
+    )
+    df_path = base_repo / ".Dockerfile.foresight"
+    df_path.write_text(dockerfile, encoding="utf-8")
+    try:
+        build = subprocess.run(
+            ["docker", "build", "-q", "-f", str(df_path), "-t", tag, str(base_repo)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        if build.returncode != 0:
+            raise RuntimeError(f"Docker setup build failed for {instance_id}: {build.stderr[-400:]}")
+    finally:
+        if df_path.exists():
+            df_path.unlink()
+
+    # Verify pytest actually executes inside the container (exit_code != 127)
+    probe = _run_docker_pytest(base_repo, tag, "pytest --version")
+    if probe.exit_code == 127:
+        raise RuntimeError(f"pytest not executable inside Docker image {tag} (exit_code=127).")
+    return tag, "pytest -q"
+
+
 def run_closed_loop_eval(
     *,
     num_issues: int,
     provider: str,
     model: str | None,
     docker_image: str,
+    use_swebench_images: bool,
     token_budget: float,
     max_steps: int,
     weights_path: Path,
@@ -206,6 +308,12 @@ def run_closed_loop_eval(
                 check=True,
             )
             subprocess.run(["git", "checkout", base_commit], cwd=base_repo, capture_output=True, check=True)
+            eval_image, test_cmd = _prepare_docker_image_for_repo(
+                base_repo,
+                instance_id=instance_id,
+                base_image=docker_image,
+                use_swebench_images=use_swebench_images,
+            )
 
             # Evaluate both Unsteered and Foresight-Steered on identical clean copies
             per_policy: dict[str, Any] = {}
@@ -230,18 +338,15 @@ def run_closed_loop_eval(
                 backtracks = 0
                 passed = False
                 feedback = "Initial attempt."
-                test_cmd = "pytest -q"
 
                 for step_idx in range(1, max_steps + 1):
                     if tokens_used >= token_budget:
                         break
-                    py_map = {
-                        str(p.relative_to(work_repo)).replace("\\", "/"): p.read_text(
-                            encoding="utf-8", errors="ignore"
-                        )
-                        for p in sorted(work_repo.rglob("*.py"))[:15]
-                    }
-                    preview = "\n".join(f"### {k}\n{v[:800]}" for k, v in py_map.items())
+                    tree_str, py_map = _rank_relevant_py_files(work_repo, problem, top_k=10)
+                    preview = (
+                        f"### REPO TREE:\n{tree_str}\n\n"
+                        + "\n".join(f"### {k}\n{v[:1000]}" for k, v in py_map.items())
+                    )
                     diff_text, step_toks = _propose_llm_edit(
                         provider=provider,
                         api_key=api_key,
@@ -265,7 +370,7 @@ def run_closed_loop_eval(
                             tokens_spent=step_toks,
                         )
                         res = wrapper.step(
-                            edit, lambda d: _run_docker_pytest(d, docker_image, test_cmd)
+                            edit, lambda d: _run_docker_pytest(d, eval_image, test_cmd)
                         )
                         if res.decision == "VETO":
                             vetoes += 1
@@ -284,7 +389,7 @@ def run_closed_loop_eval(
                             p = work_repo / rel
                             p.parent.mkdir(parents=True, exist_ok=True)
                             p.write_text(content, encoding="utf-8")
-                        out = _run_docker_pytest(work_repo, docker_image, test_cmd)
+                        out = _run_docker_pytest(work_repo, eval_image, test_cmd)
                         if out.exit_code == 0:
                             passed = True
                             break
@@ -324,6 +429,11 @@ def main() -> int:
     parser.add_argument("--provider", choices=["openai", "gemini", "groq", "openrouter"], default="openai")
     parser.add_argument("--model", default=None)
     parser.add_argument("--docker-image", default="python:3.11-slim")
+    parser.add_argument(
+        "--use-swebench-images",
+        action="store_true",
+        help="Use official per-instance SWE-bench Docker images instead of building per-repo setup image.",
+    )
     parser.add_argument("--token-budget", type=float, default=40000.0)
     parser.add_argument("--max-steps", type=int, default=10)
     parser.add_argument("--weights", default="artifacts/prm_weights.json")
@@ -336,6 +446,7 @@ def main() -> int:
             provider=args.provider,
             model=args.model,
             docker_image=args.docker_image,
+            use_swebench_images=args.use_swebench_images,
             token_budget=args.token_budget,
             max_steps=args.max_steps,
             weights_path=Path(args.weights),

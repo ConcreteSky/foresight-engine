@@ -8,14 +8,7 @@ Pre-commit risk scoring, AST call-graph analysis, and budget-aware backtracking 
 ---
 
 ## Project Overview
-Before a coding agent runs tests on a proposed Python patch, Foresight parses the modified files with an import-qualified AST call-graph and scores the edit with a 5-model `HistGradientBoosting` ensemble trained on 2,027 real SWE-agent trajectories. Based on the predicted risk and ensemble disagreement, it either commits the edit, vetoes it before execution, forks two isolated git worktrees on uncertain steps, or rolls back to an earlier snapshot when tests regress.
-
-### Key Features
-- **Zero-Leakage Pre/Post Schema (`src/foresight/schema.py`):** Strictly separates `PRE_COMMIT_COLS` ($M_{\text{pre}}$) from `POST_EXEC_COLS` ($M_{\text{post}}$) with automated leakage assertions and repo-disjoint Leave-One-Repo-Out (LORO) cross-validation.
-- **Cached Base-Commit AST Call-Graph (`src/foresight/ast_graph.py`):** Builds `symbol -> callers` once per `base_commit` and incrementally re-parses only the 1–3 modified files (`0.83 ms`/step), with graceful broken-syntax resilience (`ast_parse_ok = 0`).
-- **Multi-Head PRM Ensemble & LORO Calibration (`model.py`, `calibration.py`):** 5-model CPU `HistGradientBoosting` baseline + 5-model PyTorch Multi-Head PRM (`p_pass`, `p_reg`, `q_hygiene`, `c_rem`, and toggleable Auxiliary Next-Step Dynamics head) with LORO selective risk-coverage threshold tuning.
-- **Additive Backtracking & Worktree Isolation (`tree_search.py`, `worktree.py`):** Fixes negative-value division bugs and infinite loops ($N_{\max}=2$, progress score $\text{prog}(s_k) \in [0, 3]$, hysteresis), executes parallel worktrees via `python -I` + explicit `PYTHONPATH` or Docker `/testbed`, and injects `[Foresight Backtrack Summary]` on rollback.
-- **Drop-In CLI Middleware (`cli.py`) & 2D Foresight Horizon Web Lab (`frontend/`):** Interactive 3-tab scientific UI serving real exported multi-rollout trees, side-by-side replays, and LORO benchmark charts via a pure FastAPI + Pydantic Vercel API (`< 25 MB` bundle).
+Before a coding agent runs tests on a proposed Python patch, Foresight parses the modified files with an import-qualified AST call-graph and scores the edit with a 5-model `HistGradientBoosting` ensemble trained on **8,570 real SWE-agent trajectories** across **725 Python repositories**. Based on the predicted risk and ensemble disagreement, it either commits the edit, vetoes it before execution, forks two isolated git worktrees on uncertain steps, or rolls back to a non-polluting git snapshot when tests regress.
 
 ---
 
@@ -25,8 +18,8 @@ Proposed Edit (unified diff)
        │
        ▼
 ┌────────────────────────────────────────┐
-│ Cached AST Call-Graph & Diff Splitter  │  symbol -> callers (0.83 ms incremental)
-│ (Source vs. Test Diff + Ruff + Thrash) │  strict PRE_COMMIT_COLS (zero leakage)
+│ Import-Qualified AST Call-Graph & Diff │  symbol -> callers (incremental re-parse)
+│ (Source vs. Test Diff + Ruff + Thrash) │  strict PRE_COMMIT_COLS (prefix-invariant)
 └───────────────────┬────────────────────┘
                     │
                     ▼
@@ -42,51 +35,72 @@ Proposed Edit (unified diff)
                     ▼
 ┌────────────────────────────────────────┐
 │ Isolated Git Worktrees + Post-Exec     │  M_post + Additive V_retry Backtrack
-│ Telemetry & Context Rollback           │  (n_fail <= 2, hysteresis, summary)
+│ Non-Polluting Tree Rollback + Summary  │  (n_fail <= 2, hysteresis, summary)
 └───────────────────┬────────────────────┘
                     │
                     ▼
 ┌────────────────────────────────────────┐
-│ Compact JSON Artifacts -> FastAPI API  │  2D Foresight Horizon React + TS UI
+│ Compact JSON Artifacts -> FastAPI API  │  Tree-First React + TS Web Lab (<25 MB)
 └────────────────────────────────────────┘
 ```
 
 ---
 
-## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, `local_cpu`, v2.0 Leak-Free)
+## Verified Real Benchmarks (`nebius/SWE-agent-trajectories`, v3.0 Leak-Free)
 
-Evaluated on **2,027 real multi-rollout trajectories** (**350 issues**, **250 distinct Python repos**, **43,943 step records**) under strict repo-disjoint 10-fold LORO cross-validation with **prefix-invariant** budget features (`MAX_STEP_BUDGET = 30`, `MAX_TOKEN_BUDGET = 40,000`), non-circular `y_hygiene`, import-qualified AST call-graph across 20 blobless-mirrored repos (`2,147` non-zero fan-in steps, `7,299` non-zero `ruff` steps, `14,586` parsed edit steps), and real per-step token accounting:
+Evaluated on **8,570 real multi-rollout trajectories** (**1,500 issues**, **725 distinct Python repos**, **188,917 step records**) under strict repo-disjoint 10-fold LORO cross-validation with prefix-invariant budget features (`MAX_STEP_BUDGET = 30`, `MAX_TOKEN_BUDGET = 40,000`), non-circular `y_hygiene`, import-qualified AST call-graphs across **45 blobless-mirrored repos** (`12,688` non-zero fan-in steps, `32,868` non-zero `ruff` steps, `65,863` parsed edit steps), and real per-step token accounting:
 
-### Gate 0A — Cross-Repo LORO Calibration (v1.1 → v2.0 Leak-Free)
-| Metric | v1.1 (had length confound) | **v2.0 (Strictly Leak-Free)** |
+### Gate 0A — Cross-Repo LORO Calibration & Model Comparison (v2.0 → v3.0)
+| Metric / Model | v2.0 (350 issues · 250 repos) | **v3.0 (1,500 issues · 725 repos)** |
 | :--- | :---: | :---: |
-| **CPU Tabular 5-Model LORO AUROC (15 engineered scalars)** | `0.7378` | **`0.6939`** *(peak fold `0.7759`, `tobymao/sqlglot` `0.9094`)* |
-| **Colab T4 GPU 5-Model PyTorch + 384-d `bge-small` (No Aux / With Aux)** | _Pending_ | **`0.6197`** / **`0.6084`** *(Aux $\Delta = -0.0113$; proves tabular scalars generalize better cross-repo)* |
-| Calibrated Veto Precision / Base Failure Rate | `100.0%` / `94.14%` | **`98.69%`** / `94.18%` |
-| Veto Recall on Failing Steps / False-Veto Rate | `9.59%` / `0.00%` | **`19.91%`** / **`4.26%`** |
-| Worktree Fork Rate / Thresholds | `14.99%` ($\delta=0.1032, \sigma=0.0253$) | **`14.99%`** ($\delta=0.0455, \sigma=0.0222$) |
-| Selective Risk (10% → 100%) / ECE (Platt) | `1.75% → 6.76%` / `0.0095` | **`1.80% → 6.98%`** / **`0.0064`** |
+| **CPU Tabular 5-Model LORO AUROC (15 engineered scalars)** | `0.6939` | **`0.6970`** |
+| **Colab T4 GPU 5-Model PyTorch + 384-d `bge-small` (No Aux / With Aux)** | `0.6197` / `0.6084` *(350 issues)* | _Updated notebook ready in `notebooks/train_colab.ipynb`_ |
+| Calibrated Veto Precision / Base Failure Rate | `98.69%` / `94.18%` | **`98.95%`** / `95.03%` |
+| Veto Recall on Failing Steps / False-Veto Rate on Wins | `19.91%` / `4.26%` | **`8.81%`** / **`1.79%`** |
+| Worktree Fork Rate / Thresholds | `14.99%` ($\delta=0.0455, \sigma=0.0222$) | **`14.99%`** ($\delta=0.0505, \sigma=0.0115$) |
+| Expected Calibration Error (Before → After Platt Scaling) | `0.0131 → 0.0064` | **`0.0102 → 0.0040`** |
 
-### Gate 0B — Equal Token Cap (40k) — Offline Rollout Replay (350 Held-Out Issues, Real Step Tokens)
+### Data-Scaling Curve (10-Fold LORO, CPU Tabular PRM, `seed = 42`)
+| Scale (Issues) | Trajectories | Resolved Trajs | Step Records | Repos | LORO AUROC | Veto Precision | Raw ECE |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `350` | `1,994` | `205` | `43,581` | `236` | `0.6619` | `97.61%` | `0.0106` |
+| `750` | `4,293` | `449` | `93,303` | `443` | `0.6760` | `98.34%` | `0.0107` |
+| **`1,500`** | **`8,570`** | **`828`** | **`188,917`** | **`725`** | **`0.6970`** | **`98.95%`** | **`0.0102`** |
+
+### Gate 0B — Equal Token Cap (40k) — Offline Rollout Replay (1,500 Held-Out Issues, Real Step Tokens)
 | Policy | Clean-Pass Rate (95% CI) | Raw Pass Rate | Regression Rate (95% CI) | Mean Tokens | Mean Steps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Strong Heuristic Baseline | `11.43%` `[8.29%, 14.57%]` | `12.29%` | `4.29%` `[2.29%, 6.57%]` | `14,674` | `43.13` |
-| Matched-Token Best-of-N | `11.43%` `[8.29%, 14.57%]` | `12.00%` | `7.14%` `[4.57%, 10.00%]` | `30,674` | `88.82` |
-| Depth-1 PRM ($M_{\text{pre}}$ only) | **`14.57%`** `[10.86%, 18.29%]` | `14.86%` | `4.29%` `[2.29%, 6.29%]` | `22,444` | `65.16` |
-| **Foresight Tree Search (Full)** | **`14.00%`** `[10.57%, 17.43%]` | `14.00%` | **`3.71%`** `[1.71%, 5.71%]` | `22,777` | **`32.87`** |
+| Strong Heuristic Baseline | `7.53%` `[6.27%, 8.87%]` | `8.00%` | `3.07%` `[2.20%, 4.00%]` | `14,263` | `41.52` |
+| Matched-Token Best-of-N | `8.27%` `[7.00%, 9.67%]` | `8.80%` | `6.80%` `[5.53%, 8.07%]` | `30,902` | `87.63` |
+| Depth-1 PRM ($M_{\text{pre}}$ only) | `10.13%` `[8.67%, 11.67%]` | `10.60%` | `4.20%` `[3.27%, 5.20%]` | `29,457` | `83.37` |
+| **Foresight Tree Search (Full)** | **`10.33%`** `[8.87%, 11.80%]` | `10.80%` | **`4.27%`** `[3.27%, 5.33%]` | `26,711` | **`42.56`** |
 
-Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack. The step reduction (`32.87` vs. `88.82` steps) is measured under offline replay, and 95% CIs are computed with `B = 2000` paired bootstrap resamples (`scripts/bootstrap_ci.py`, `seed = 42`). Full breakdowns are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+#### Paired Bootstrap Δ Significance Tests (`B = 2000`, `seed = 42`, `N = 1,500` issues)
+| Comparison | Clean-Pass Δ (95% CI, `p`) | Regression Δ (95% CI, `p`) | Mean Steps Δ (95% CI, `p`) |
+| :--- | :---: | :---: | :---: |
+| **Foresight Tree − Best-of-N** | **`+2.07 pp`** `[+0.93, +3.27]` (**`p < 0.001`**) | **`-2.53 pp`** `[-3.87, -1.27]` (**`p < 0.001`**) | **`-45.07`** `[-46.22, -43.95]` (**`p < 0.001`**) |
+| **Depth-1 PRM − Best-of-N** | **`+1.87 pp`** `[+0.73, +3.07]` (**`p = 0.001`**) | **`-2.60 pp`** `[-3.80, -1.33]` (**`p < 0.001`**) | **`-4.26`** `[-5.54, -2.98]` (**`p < 0.001`**) |
+| **Foresight Tree − Depth-1 PRM** | `+0.20 pp` `[-0.67, +1.00]` (`p = 0.684`) | `+0.07 pp` `[-0.87, +0.93]` (`p = 0.976`) | **`-40.81`** `[-42.02, -39.70]` (**`p < 0.001`**) |
+
+Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack. All step reductions (`42.56` vs. `87.63` and `83.37` steps) are measured under offline replay. Full breakdowns are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
-## API Reference (`api/index.py`)
+## API Reference (`api/index.py` — Pure FastAPI + Pydantic, `< 25 MB` Bundle)
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/api/health` | `GET` | Service liveness & artifact readiness (zero hardware/OS metadata). |
-| `/api/trajectories` | `GET` | List of real held-out multi-rollout Foresight trees. |
+| `/api/health` | `GET` | Service liveness & artifact/PRM readiness (zero hardware/OS metadata). |
+| `/api/trajectories` | `GET` | List of 15 exported held-out multi-rollout Foresight trees. |
 | `/api/trajectories/{instance_id}` | `GET` | Detailed node-by-node tree for a specific SWE-agent issue. |
-| `/api/replays` | `GET` | Side-by-side Unsteered vs. Foresight-Steered timelines & tokens saved. |
-| `/api/benchmarks` | `GET` | Real LORO AUROC, selective risk-coverage curve, 4-way metrics & dataset stats. |
+| `/api/replays` | `GET` | Side-by-side Unsteered vs. Foresight-Steered offline replay timelines. |
+| `/api/benchmarks` | `GET` | LORO AUROC, risk-coverage curve, 4-way replay metrics, paired CIs, and scaling curve. |
+| `/api/index-repo` | `POST` | Instant Blast-Radius X-Ray: indexes local `.py` files and ranks top 5 riskiest symbols. |
+| `/api/evaluate` | `POST` | Live single-step Pre-Commit `M_pre` evaluation via `PurePythonPRMEnsemble` + AST graph. |
+| `/api/branch-foresight` | `POST` | Mode A: real candidate-diff comparison & deterministic hunk/file ablation tree. |
+| `/api/load-github-project` | `POST` | Parallel public GitHub repo/PR loader returning indexed `.py` files, diff, and X-Ray symbols. |
+| `/api/generate-branches` | `POST` | Mode B (BYOK): generates 3 competing LLM unified diffs (`openai`/`gemini`/`groq`/`openrouter`) and prunes them live with Foresight. |
+| `/api/simulate-step` | `POST` | Multi-step controller trace simulator over user-supplied steps & observed test deltas. |
+| `/api/fetch-pr-diff` | `POST` | Public GitHub PR `.diff` fetcher with source/test split metrics. |
 
 ---
 
@@ -103,8 +117,14 @@ Drop `ForesightAgentWrapper` directly into any OpenAI-compatible, SWE-agent, or 
 ```python
 from pathlib import Path
 from foresight.agent_adapter import ExecutionOutcome, ForesightAgentWrapper, ProposedEdit
+from foresight.pure_prm import PurePythonPRMEnsemble
 
-wrapper = ForesightAgentWrapper(repo_dir=Path("/path/to/repo"))
+bundle = PurePythonPRMEnsemble.load_bundle(Path("artifacts/prm_weights.json"))
+wrapper = ForesightAgentWrapper(
+    repo_dir=Path("/path/to/repo"),
+    pre_model=bundle["pre"],
+    post_model=bundle["post"],
+)
 
 edit = ProposedEdit(
     step_idx=1,
@@ -132,12 +152,13 @@ python -m venv .venv
 pip install -e ".[local,dev]"
 pytest
 
-# Full local CPU pipeline (350 issues / 2,027 real trajectories across 250 repos)
-python scripts/download_trajectories.py --max-issues 350 --max-trajectories 2100 --max-rollouts-per-issue 6 --max-scan 25000
-python scripts/extract_features.py --db-path data/foresight.duckdb --out-parquet data/step_features.parquet --mirrors-dir data/repo_mirrors
-python scripts/train_ensemble.py --features data/step_features.parquet --out-dir checkpoints --skip-neural
-python scripts/run_exp0b_benchmark.py --features data/step_features.parquet --out checkpoints/exp0b_benchmark.json
-python scripts/analyze_errors.py --features data/step_features.parquet --out-md docs/ERROR_ANALYSIS.md
+# Full v3.0 local CPU pipeline (1,500 issues / 8,570 trajectories / 725 repos / 188,917 steps)
+python scripts/download_trajectories.py --max-issues 1500 --max-trajectories 9000 --max-rollouts-per-issue 6 --max-scan 120000
+python scripts/extract_features.py --db-path data/foresight.duckdb --out-parquet data/step_features.parquet --mirrors-dir data/repo_mirrors --use-ruff --workers 4
+python scripts/train_ensemble.py --features data/step_features.parquet --out-dir checkpoints --skip-neural --scaling-curve-out artifacts/exp0a/scaling_curve.json
+python scripts/run_exp0b_benchmark.py --features data/step_features.parquet --out artifacts/exp0b_benchmark.json
+python scripts/bootstrap_ci.py --in-json artifacts/exp0b_benchmark.json --out-json artifacts/bootstrap_ci.json --resamples 2000 --seed 42
+python scripts/analyze_errors.py --features data/step_features.parquet --out-md docs/ERROR_ANALYSIS.md --out-json artifacts/error_analysis.json
 python scripts/export_web_artifacts.py --data-tier production --max-issues 15
 python scripts/generate_figures.py --artifacts-dir artifacts --out-dir docs/figures
 
@@ -145,20 +166,19 @@ python scripts/generate_figures.py --artifacts-dir artifacts --out-dir docs/figu
 cd frontend && npm ci && npm test && npm run build
 ```
 
-For full `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` dense code embeddings and the 5-model PyTorch Multi-Head PRM Ensemble, run [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on Google Colab Pro.
+For `cloud_gpu` training with frozen `BAAI/bge-small-en-v1.5` semantic cosine scalars and the 5-model PyTorch PRM ensemble, run [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) on Google Colab.
 
 ---
 
 ## Honest Known Limitations
-1. **Sample-Size Uncertainty:** On 350 issues, small percentage differences between policies can fall within sampling noise; 95% bootstrap confidence intervals are reported alongside all Gate 0B rates.
-2. **Neural vs. Tabular Ablation:** On Colab T4 GPU (`43,943` steps, `250` repos), the 5-model PyTorch MLP on frozen 384-dim `BAAI/bge-small-en-v1.5` embeddings scored `0.6197` LORO AUROC without Auxiliary Next-Step Dynamics and `0.6084` with it, below the 15-feature `HistGradientBoosting` ensemble (`0.6939`), so we deploy the compact `< 2 MB` tabular model.
-3. **Offline Replay vs. Live Docker Evaluation:** Gate 0B replays logged multi-rollout trajectories offline. [scripts/run_closed_loop_eval.py](scripts/run_closed_loop_eval.py) implements the 10–15 issue `SWE-bench_Lite` Docker comparison (`Unsteered` vs. `ForesightAgentWrapper`) and requires a host with Docker Desktop or GitHub Codespaces plus an LLM API key.
-4. **Top-20 Repo Mirroring & `gold_patch` Coverage:** The local v2.0 dataset mirrors the top 20 repositories (`2,147` non-zero `call_graph_fan_in` steps, `7,299` non-zero `ruff` steps). Because the 350 streamed `nebius/SWE-agent-trajectories` issues are disjoint from `SWE-bench_Lite`/`Verified`, `y_hygiene` uses the non-circular `post_exec_outcome` quality target documented in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+1. **Sample-Size & Offline Proxy Caveat:** On 1,500 issues, paired bootstrap tests show statistically significant Clean-Pass (`+2.07 pp`, `p < 0.001`), regression (`-2.53 pp`, `p < 0.001`), and step (`-45.07`, `p < 0.001`) gains for Foresight over Best-of-N under offline replay, while Foresight vs. Depth-1 PRM has overlapping Clean-Pass CIs (`+0.20 pp`, `p = 0.684`) with a large step reduction (`-40.81` steps, `p < 0.001`). Offline replay does not capture how a live agent's subsequent generations would adapt after a veto or backtrack.
+2. **Neural vs. Tabular Ablation:** On Colab T4 GPU (350-issue leak-free slice), the 5-model PyTorch MLP on raw 384-dim `BAAI/bge-small-en-v1.5` embeddings scored `0.6197` LORO AUROC without Auxiliary Next-Step Dynamics and `0.6084` with it, below the 15-feature `HistGradientBoosting` ensemble (`0.6939` at 350 issues; `0.6970` at 1,500 issues). [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) is updated to test 3 compact Pre-Commit `bge-small` cosine scalars at the 1,500-issue scale.
+3. **Live Closed-Loop Docker Pilot:** [scripts/run_closed_loop_eval.py](scripts/run_closed_loop_eval.py) implements BM25/TF-IDF file retrieval and isolated per-repo Docker `pytest` environments (or `--use-swebench-images`) for 10–15 `SWE-bench_Lite` issues, pending execution on a host with Docker Desktop / GitHub Codespaces and an LLM API key.
+4. **Top-45 Repo Mirroring & `gold_patch` Coverage:** The local v3.0 dataset mirrors the top 45 repositories (`12,688` non-zero `call_graph_fan_in` steps, `32,868` non-zero `ruff` steps). Because the streamed `nebius/SWE-agent-trajectories` issues are disjoint from `SWE-bench_Lite`/`Verified`, `y_hygiene` uses the non-circular `post_exec_outcome` quality target documented in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Documentation & License
-- [Technical Report (Workshop Paper + 4 Figures)](docs/TECHNICAL_REPORT.md)
+- [Technical Report (v3.0 + 5 Figures)](docs/TECHNICAL_REPORT.md)
 - [Deep Error Analysis & Failure-Mode Taxonomy](docs/ERROR_ANALYSIS.md)
 - [Architecture & Math](docs/ARCHITECTURE_AND_MATH.md)
 - [Benchmarks & Ablations](docs/BENCHMARKS.md)
 - [Data Sources & Provenance](docs/DATA_SOURCES.md)
-- Licensed under the **MIT License** — see [LICENSE](LICENSE).

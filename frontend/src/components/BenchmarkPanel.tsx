@@ -176,6 +176,59 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
             Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent&apos;s subsequent steps would change after a veto or backtrack.
           </p>
 
+          {benchmarks.bootstrap_ci?.paired_deltas && (
+            <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--pencil-faint)" }}>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                Paired Bootstrap Δ (B = {benchmarks.bootstrap_ci.n_resamples.toLocaleString()}, N = {benchmarks.bootstrap_ci.num_issues})
+              </div>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Comparison</th>
+                    <th>Clean-Pass Δ (95% CI, p)</th>
+                    <th>Regression Δ (95% CI, p)</th>
+                    <th>Steps Δ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(benchmarks.bootstrap_ci.paired_deltas).map(([pair, d]) => (
+                    <tr key={pair}>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>{pair}</td>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>
+                        {(d.clean_pass.delta * 100 >= 0 ? "+" : "")}
+                        {(d.clean_pass.delta * 100).toFixed(2)}pp [{(d.clean_pass.ci95[0] * 100).toFixed(2)}, {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (p={d.clean_pass.p_value.toFixed(3)})
+                      </td>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>
+                        {(d.regression.delta * 100 >= 0 ? "+" : "")}
+                        {(d.regression.delta * 100).toFixed(2)}pp [{(d.regression.ci95[0] * 100).toFixed(2)}, {(d.regression.ci95[1] * 100).toFixed(2)}] (p={d.regression.p_value.toFixed(3)})
+                      </td>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>
+                        {d.mean_steps.delta >= 0 ? "+" : ""}
+                        {d.mean_steps.delta.toFixed(1)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {benchmarks.scaling_curve?.points && benchmarks.scaling_curve.points.length > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--pencil-faint)" }}>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                Data-Scaling Curve (10-Fold LORO, CPU Tabular PRM)
+              </div>
+              <div className="mono" style={{ fontSize: "0.74rem", color: "var(--pencil-light)" }}>
+                {benchmarks.scaling_curve.points
+                  .map(
+                    (pt) =>
+                      `${pt.scale_issues} issues (${pt.num_steps.toLocaleString()} steps): AUROC ${pt.loro_auroc.toFixed(4)} · ECE ${pt.ece.toFixed(4)}`
+                  )
+                  .join("  →  ")}
+              </div>
+            </div>
+          )}
+
           <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--pencil-faint)", fontSize: "0.82rem", display: "flex", gap: 18, flexWrap: "wrap" }}>
             <a
               href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/TECHNICAL_REPORT.md"
