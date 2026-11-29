@@ -3,6 +3,7 @@ import type { BenchmarksResponse } from "../api/client";
 
 interface BenchmarkPanelProps {
   benchmarks: BenchmarksResponse | null;
+  loading?: boolean;
 }
 
 const POLICY_LABELS: Record<string, string> = {
@@ -12,7 +13,17 @@ const POLICY_LABELS: Record<string, string> = {
   foresight_tree_search: "Foresight Tree Search (Full)",
 };
 
-export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) => {
+export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, loading = false }) => {
+  if (loading) {
+    return (
+      <div className="panel">
+        <p style={{ color: "var(--pencil-mid)", margin: 0 }}>
+          Loading benchmark metrics…
+        </p>
+      </div>
+    );
+  }
+
   if (!benchmarks || !benchmarks.loro_calibration) {
     return (
       <div className="panel">
@@ -27,6 +38,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
   const stats = benchmarks.dataset_stats;
   const fourWay = benchmarks.four_way_benchmark ?? {};
   const foresightSummary = fourWay.foresight_tree_search;
+  const bestOfNSummary = fourWay.matched_token_best_of_n;
   const curve = cal.risk_coverage_curve ?? [];
 
   const svgPoints = curve
@@ -78,7 +90,9 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks }) =>
             {foresightSummary ? `${(foresightSummary.regression_rate * 100).toFixed(2)}%` : "—"}
           </div>
           <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
-            Lowest across all 4 policies
+            {bestOfNSummary
+              ? `vs. ${(bestOfNSummary.regression_rate * 100).toFixed(2)}% Best-of-N`
+              : "Offline 40k-cap replay"}
           </div>
         </div>
       </div>

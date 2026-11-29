@@ -11,9 +11,9 @@ interface OnboardingIntroProps {
 }
 
 export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue, datasetStats }) => {
-  const trajLabel = datasetStats
-    ? `${datasetStats.num_trajectories.toLocaleString()} SWE-agent trajectories across ${datasetStats.num_repos.toLocaleString()} repos`
-    : "real multi-rollout SWE-agent trajectories across hundreds of Python repos";
+  const numTrajs = datasetStats?.num_trajectories ?? 8570;
+  const numRepos = datasetStats?.num_repos ?? 725;
+  const trajLabel = `${numTrajs.toLocaleString()} SWE-agent trajectories across ${numRepos.toLocaleString()} repos`;
   return (
     <div className="intro-screen">
       <SandwormBackdrop variant="intro" />

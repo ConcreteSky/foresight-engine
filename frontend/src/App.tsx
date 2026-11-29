@@ -44,16 +44,27 @@ export default function App() {
   const [stepLimit, setStepLimit] = useState(10);
   const [selectedNode, setSelectedNode] = useState<TreeNode | null>(null);
   const [loading, setLoading] = useState(true);
+  const [benchmarksLoading, setBenchmarksLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchTrajectories(), fetchReplays(), fetchBenchmarks()])
-      .then(([trajRes, repRes, benchRes]) => {
+    fetchBenchmarks()
+      .then((benchRes) => {
+        if (!active) return;
+        setBenchmarks(benchRes);
+        setBenchmarksLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setBenchmarksLoading(false);
+      });
+
+    Promise.all([fetchTrajectories(), fetchReplays()])
+      .then(([trajRes, repRes]) => {
         if (!active) return;
         setTrajectories(trajRes.trajectories ?? []);
         setReplays(repRes.replays ?? []);
-        setBenchmarks(benchRes);
         if (trajRes.trajectories?.length) {
           const first = trajRes.trajectories[0];
           setStepLimit(Math.max(1, first.max_steps - 1));
@@ -241,7 +252,9 @@ export default function App() {
           </div>
         )}
 
-        {tab === "benchmarks" && <BenchmarkPanel benchmarks={benchmarks} />}
+        {tab === "benchmarks" && (
+          <BenchmarkPanel benchmarks={benchmarks} loading={benchmarksLoading} />
+        )}
       </main>
     </div>
   );
