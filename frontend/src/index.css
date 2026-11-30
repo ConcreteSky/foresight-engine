@@ -1,9 +1,9 @@
 :root {
   /* Discord-style dark gray canvas & surfaces (NO pitch black) */
   --bg-page: #1e1f22;
-  --bg-surface: #2b2d31;
-  --bg-elevated: #313338;
-  --bg-input: #232428;
+  --bg-surface: rgba(43, 45, 49, 0.72);
+  --bg-elevated: rgba(49, 51, 56, 0.82);
+  --bg-input: rgba(35, 36, 40, 0.78);
 
   /* Pencil-on-paper grays: crisp 1px outlines, hairlines, schematic strokes */
   --pencil-faint: #383a40;
@@ -354,6 +354,7 @@ a:hover {
 /* Are.na Hairline Blocks */
 .panel {
   background: var(--bg-surface);
+  backdrop-filter: blur(1.5px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 20px;
