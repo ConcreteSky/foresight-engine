@@ -86,9 +86,13 @@ interface SandwormBackdropProps {
  * top-right (both head and tail remain off-screen).
  */
 export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ variant = "workspace" }) => {
-  const opacity = variant === "intro" ? 0.19 : 0.12;
+  const isWorkspace = variant === "workspace";
+  const opacity = isWorkspace ? 0.16 : 0.19;
 
   const geometry = useMemo(() => {
+    if (isWorkspace) {
+      return null;
+    }
     // 3 C1-continuous cubic Bezier segments forming a silky-smooth reverse-Z coil
     // entering off-screen bottom-left (-180, 830) and exiting off-screen top-right (1780, 95)
     const segs = [
@@ -216,7 +220,20 @@ export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ v
     }
 
     return { upperPath, lowerPath, bodyFillPath, dorsalRidgePath, rings };
-  }, []);
+  }, [isWorkspace]);
+
+  if (isWorkspace || !geometry) {
+    return (
+      <div className="worm-backdrop-layer worm-backdrop-workspace" aria-hidden="true" style={{ opacity }}>
+        <img
+          src="/sandworm-workspace.jpg"
+          alt=""
+          className="worm-backdrop-img"
+          decoding="async"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="worm-backdrop-layer" aria-hidden="true" style={{ opacity }}>
