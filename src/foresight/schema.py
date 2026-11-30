@@ -66,7 +66,7 @@ TARGET_COLS: tuple[str, ...] = (
     "y_rem_tokens",
     "y_delta_tests_next",
     "y_delta_thrash_next",
-    "y_silent_dogshit",
+    "y_unverified_failure",
 )
 
 META_COLS: tuple[str, ...] = (

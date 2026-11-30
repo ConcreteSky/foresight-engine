@@ -89,7 +89,7 @@ def run_error_analysis(
         gating_cfg=GatingConfig(),
     )
 
-    y_bad = np.asarray([int(r["y_silent_dogshit"]) for r in records], dtype=np.int32)
+    y_bad = np.asarray([int(r["y_unverified_failure"]) for r in records], dtype=np.int32)
     raw_risk = np.asarray([np.clip(1.0 - p.p_pass, 0.0, 1.0) for p in oof_preds], dtype=np.float64)
 
     # Platt / logistic calibration on LORO out-of-fold risk scores
@@ -116,7 +116,7 @@ def run_error_analysis(
 
     # Sort descending by risk for False Positives
     for rec, pred, r_raw, r_cal in sorted(indexed, key=lambda x: x[2], reverse=True):
-        if int(rec["y_silent_dogshit"]) == 0 and r_raw >= 0.5:
+        if int(rec["y_unverified_failure"]) == 0 and r_raw >= 0.5:
             cat = categorize_false_positive(rec)
             fp_taxonomy[cat] += 1
             inst = str(rec["instance_id"])
@@ -143,7 +143,7 @@ def run_error_analysis(
 
     # Sort ascending by risk for False Negatives
     for rec, pred, r_raw, r_cal in sorted(indexed, key=lambda x: x[2]):
-        if int(rec["y_silent_dogshit"]) == 1 and r_raw < 0.5:
+        if int(rec["y_unverified_failure"]) == 1 and r_raw < 0.5:
             cat = categorize_false_negative(rec)
             fn_taxonomy[cat] += 1
             inst = str(rec["instance_id"])
@@ -171,7 +171,7 @@ def run_error_analysis(
     # Per-repo AUROC for every repo that has both positive and negative steps
     by_repo: dict[str, list[tuple[int, float]]] = defaultdict(list)
     for rec, r_raw in zip(records, raw_risk):
-        by_repo[str(rec["repo"])].append((int(rec["y_silent_dogshit"]), float(r_raw)))
+        by_repo[str(rec["repo"])].append((int(rec["y_unverified_failure"]), float(r_raw)))
 
     repo_aurocs: list[dict[str, Any]] = []
     for repo, pairs in sorted(by_repo.items()):

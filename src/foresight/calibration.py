@@ -131,13 +131,13 @@ def run_loro_calibration(
         for i, p in zip(val_idx, val_preds):
             oof_preds[i] = p
 
-        y_val = np.asarray([int(r["y_silent_dogshit"]) for r in val_recs], dtype=np.int32)
+        y_val = np.asarray([int(r["y_unverified_failure"]) for r in val_recs], dtype=np.int32)
         risk_val = np.asarray([1.0 - p.p_pass + 0.5 * p.p_reg for p in val_preds], dtype=np.float64)
         if len(np.unique(y_val)) >= 2:
             per_repo_auroc[held_out_repo] = round(float(roc_auc_score(y_val, risk_val)), 4)
 
     final_preds = [p for p in oof_preds if p is not None]
-    y_all = np.asarray([int(r["y_silent_dogshit"]) for r in records], dtype=np.int32)
+    y_all = np.asarray([int(r["y_unverified_failure"]) for r in records], dtype=np.int32)
     risk_all = np.asarray([1.0 - p.p_pass + 0.5 * p.p_reg for p in final_preds], dtype=np.float64)
     sigmas = np.asarray([p.sigma for p in final_preds], dtype=np.float64)
 

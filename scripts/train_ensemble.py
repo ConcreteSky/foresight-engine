@@ -180,7 +180,7 @@ def run_data_scaling_curve(
             model_factory=lambda: TabularPRMEnsemble(mode="pre", config=cfg),
             gating_cfg=GatingConfig(),
         )
-        y_bad = [int(r["y_silent_dogshit"]) for r in sub_recs]
+        y_bad = [int(r["y_unverified_failure"]) for r in sub_recs]
         p_bad = [1.0 - float(pred.p_pass) for pred in oof]
         ece = _compute_ece(y_bad, p_bad)
 

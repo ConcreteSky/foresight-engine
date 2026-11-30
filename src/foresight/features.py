@@ -278,7 +278,7 @@ def build_step_feature_record(
 
     # Label unverified failure: unresolved rollout OR regression/bloat/broken syntax
     y_pass = 1 if resolved else 0
-    y_silent_dogshit = 1 if (not resolved or y_reg == 1 or blast.ast_parse_ok == 0) else 0
+    y_unverified_failure = 1 if (not resolved or y_reg == 1 or blast.ast_parse_ok == 0) else 0
 
     all_files = sorted(set(diff_metrics.source_files) | set(diff_metrics.test_files))
 
@@ -330,5 +330,5 @@ def build_step_feature_record(
         "y_rem_tokens": float(max(0.0, y_rem_tokens)),
         "y_delta_tests_next": float(y_delta_tests_next),
         "y_delta_thrash_next": float(y_delta_thrash_next),
-        "y_silent_dogshit": int(y_silent_dogshit),
+        "y_unverified_failure": int(y_unverified_failure),
     }

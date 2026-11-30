@@ -53,7 +53,7 @@ def _sample_record(repo: str, resolved: bool, step_idx: int = 0) -> dict:
         "y_rem_tokens": 4000.0,
         "y_delta_tests_next": 1.0 if resolved else -1.0,
         "y_delta_thrash_next": 0.0 if resolved else 0.5,
-        "y_silent_dogshit": 0 if resolved else 1,
+        "y_unverified_failure": 0 if resolved else 1,
     }
 
 
