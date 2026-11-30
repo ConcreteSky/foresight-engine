@@ -52,17 +52,20 @@ def compute_bootstrap_cis(
         raw_flags = [1.0 if r["resolved"] else 0.0 for r in rows]
         reg_flags = [1.0 if r["had_regression"] else 0.0 for r in rows]
         step_vals = [float(r.get("steps_taken", 0)) for r in rows]
+        tok_vals = [float(r.get("tokens_used", 0.0)) for r in rows]
         per_pol_vectors[pol] = {
             "clean_pass": clean_flags,
             "raw_pass": raw_flags,
             "regression": reg_flags,
             "mean_steps": step_vals,
+            "mean_tokens": tok_vals,
         }
 
         clean_dist = sorted(sum(clean_flags[i] for i in idx) / n for idx in draws)
         raw_dist = sorted(sum(raw_flags[i] for i in idx) / n for idx in draws)
         reg_dist = sorted(sum(reg_flags[i] for i in idx) / n for idx in draws)
         step_dist = sorted(sum(step_vals[i] for i in idx) / n for idx in draws)
+        tok_dist = sorted(sum(tok_vals[i] for i in idx) / n for idx in draws)
 
         results[pol] = {
             "num_issues": n,
@@ -74,10 +77,13 @@ def compute_bootstrap_cis(
             "regression_ci95": [round(reg_dist[lo_idx], 4), round(reg_dist[hi_idx], 4)],
             "mean_steps": round(sum(step_vals) / n, 2),
             "mean_steps_ci95": [round(step_dist[lo_idx], 2), round(step_dist[hi_idx], 2)],
+            "mean_tokens": round(sum(tok_vals) / n, 1),
+            "mean_tokens_ci95": [round(tok_dist[lo_idx], 1), round(tok_dist[hi_idx], 1)],
         }
 
     # Paired bootstrap difference 95% CIs and two-sided paired p-values
     pair_specs = [
+        ("foresight_tree_search", "strong_heuristic"),
         ("foresight_tree_search", "matched_token_best_of_n"),
         ("depth1_prm", "matched_token_best_of_n"),
         ("foresight_tree_search", "depth1_prm"),
@@ -88,7 +94,7 @@ def compute_bootstrap_cis(
             continue
         key = f"{pol_a} - {pol_b}"
         entry: dict[str, Any] = {}
-        for metric in ("clean_pass", "regression", "mean_steps"):
+        for metric in ("clean_pass", "regression", "mean_tokens", "mean_steps"):
             va = per_pol_vectors[pol_a][metric]
             vb = per_pol_vectors[pol_b][metric]
             diffs = [a - b for a, b in zip(va, vb)]
@@ -97,7 +103,7 @@ def compute_bootstrap_cis(
             p_le0 = sum(1 for d in boot if d <= 0.0) / n_resamples
             p_ge0 = sum(1 for d in boot if d >= 0.0) / n_resamples
             p_two = min(1.0, 2.0 * min(p_le0, p_ge0))
-            digits = 2 if metric == "mean_steps" else 4
+            digits = 1 if metric == "mean_tokens" else (2 if metric == "mean_steps" else 4)
             entry[metric] = {
                 "delta": round(point, digits),
                 "ci95": [round(boot[lo_idx], digits), round(boot[hi_idx], digits)],

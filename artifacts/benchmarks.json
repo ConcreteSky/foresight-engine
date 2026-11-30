@@ -903,56 +903,57 @@
         "epochs": 20,
         "batch_size": 512
       }
-    }
+    },
+    "trivial_2feature_logreg_loro_auroc": 0.6722
   },
   "four_way_benchmark": {
     "strong_heuristic": {
       "policy": "strong_heuristic",
-      "num_issues": 1500,
-      "clean_pass_rate": 0.0753,
-      "raw_pass_rate": 0.08,
-      "regression_rate": 0.0307,
-      "mean_tokens_used": 14263.2,
-      "mean_steps": 41.52,
-      "total_vetoes": 5517,
+      "num_issues": 350,
+      "clean_pass_rate": 0.1257,
+      "raw_pass_rate": 0.1343,
+      "regression_rate": 0.0543,
+      "mean_tokens_used": 33248.9,
+      "mean_steps": 22.61,
+      "total_vetoes": 1053,
       "total_forks": 0,
-      "total_backtracks": 161
+      "total_backtracks": 27
     },
     "matched_token_best_of_n": {
       "policy": "matched_token_best_of_n",
-      "num_issues": 1500,
-      "clean_pass_rate": 0.0827,
-      "raw_pass_rate": 0.088,
-      "regression_rate": 0.068,
-      "mean_tokens_used": 30901.8,
-      "mean_steps": 87.63,
+      "num_issues": 350,
+      "clean_pass_rate": 0.1143,
+      "raw_pass_rate": 0.1229,
+      "regression_rate": 0.0486,
+      "mean_tokens_used": 35448.0,
+      "mean_steps": 25.32,
       "total_vetoes": 0,
       "total_forks": 0,
       "total_backtracks": 0
     },
     "depth1_prm": {
       "policy": "depth1_prm",
-      "num_issues": 1500,
-      "clean_pass_rate": 0.1013,
-      "raw_pass_rate": 0.106,
-      "regression_rate": 0.042,
-      "mean_tokens_used": 29456.9,
-      "mean_steps": 83.37,
-      "total_vetoes": 2641,
+      "num_issues": 350,
+      "clean_pass_rate": 0.1286,
+      "raw_pass_rate": 0.1314,
+      "regression_rate": 0.0371,
+      "mean_tokens_used": 38006.3,
+      "mean_steps": 26.6,
+      "total_vetoes": 596,
       "total_forks": 0,
       "total_backtracks": 0
     },
     "foresight_tree_search": {
       "policy": "foresight_tree_search",
-      "num_issues": 1500,
-      "clean_pass_rate": 0.1033,
-      "raw_pass_rate": 0.108,
-      "regression_rate": 0.0427,
-      "mean_tokens_used": 26710.7,
-      "mean_steps": 42.56,
-      "total_vetoes": 2563,
-      "total_forks": 2873,
-      "total_backtracks": 3731
+      "num_issues": 350,
+      "clean_pass_rate": 0.1286,
+      "raw_pass_rate": 0.1286,
+      "regression_rate": 0.0314,
+      "mean_tokens_used": 36953.9,
+      "mean_steps": 19.14,
+      "total_vetoes": 577,
+      "total_forks": 552,
+      "total_backtracks": 448
     }
   },
   "bootstrap_ci": {
@@ -981,6 +982,11 @@
         "mean_steps_ci95": [
           40.29,
           42.65
+        ],
+        "mean_tokens": 14263.2,
+        "mean_tokens_ci95": [
+          13846.7,
+          14669.8
         ]
       },
       "matched_token_best_of_n": {
@@ -1004,6 +1010,11 @@
         "mean_steps_ci95": [
           86.53,
           88.73
+        ],
+        "mean_tokens": 30901.8,
+        "mean_tokens_ci95": [
+          30547.1,
+          31260.2
         ]
       },
       "depth1_prm": {
@@ -1027,6 +1038,11 @@
         "mean_steps_ci95": [
           81.78,
           84.93
+        ],
+        "mean_tokens": 29456.9,
+        "mean_tokens_ci95": [
+          28909.5,
+          30025.3
         ]
       },
       "foresight_tree_search": {
@@ -1050,10 +1066,49 @@
         "mean_steps_ci95": [
           41.63,
           43.48
+        ],
+        "mean_tokens": 26710.7,
+        "mean_tokens_ci95": [
+          26342.0,
+          27076.3
         ]
       }
     },
     "paired_deltas": {
+      "foresight_tree_search - strong_heuristic": {
+        "clean_pass": {
+          "delta": 0.028,
+          "ci95": [
+            0.016,
+            0.04
+          ],
+          "p_value": 0.0
+        },
+        "regression": {
+          "delta": 0.012,
+          "ci95": [
+            0.0013,
+            0.0233
+          ],
+          "p_value": 0.029
+        },
+        "mean_tokens": {
+          "delta": 12447.5,
+          "ci95": [
+            11984.9,
+            12902.9
+          ],
+          "p_value": 0.0
+        },
+        "mean_steps": {
+          "delta": 1.04,
+          "ci95": [
+            -0.19,
+            2.32
+          ],
+          "p_value": 0.105
+        }
+      },
       "foresight_tree_search - matched_token_best_of_n": {
         "clean_pass": {
           "delta": 0.0207,
@@ -1068,6 +1123,14 @@
           "ci95": [
             -0.0387,
             -0.0127
+          ],
+          "p_value": 0.0
+        },
+        "mean_tokens": {
+          "delta": -4191.1,
+          "ci95": [
+            -4587.0,
+            -3804.4
           ],
           "p_value": 0.0
         },
@@ -1097,6 +1160,14 @@
           ],
           "p_value": 0.0
         },
+        "mean_tokens": {
+          "delta": -1444.9,
+          "ci95": [
+            -1903.9,
+            -970.1
+          ],
+          "p_value": 0.0
+        },
         "mean_steps": {
           "delta": -4.26,
           "ci95": [
@@ -1122,6 +1193,14 @@
             0.0093
           ],
           "p_value": 0.976
+        },
+        "mean_tokens": {
+          "delta": -2746.2,
+          "ci95": [
+            -3159.5,
+            -2333.5
+          ],
+          "p_value": 0.0
         },
         "mean_steps": {
           "delta": -40.81,

@@ -15,6 +15,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -47,6 +48,45 @@ _GITHUB_PR_RE = re.compile(
 _GITHUB_REPO_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/tree/[^/]+)?/?$"
 )
+_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
+_ALLOWED_GITHUB_HOSTS = frozenset(
+    {
+        "github.com",
+        "api.github.com",
+        "raw.githubusercontent.com",
+        "patch-diff.githubusercontent.com",
+    }
+)
+
+
+class _SafeHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Block HTTP redirects to non-HTTPS or non-allowlisted hosts (SSRF protection)."""
+
+    def __init__(self, allowed_hosts: frozenset[str]) -> None:
+        super().__init__()
+        self._allowed_hosts = allowed_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        parsed = urllib.parse.urlparse(newurl)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host not in self._allowed_hosts:
+            raise urllib.error.URLError(f"Blocked redirect to disallowed host: {host or 'unknown'}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _safe_github_urlopen(req: urllib.request.Request, *, timeout: float) -> Any:
+    """Open a GitHub HTTPS URL while strictly enforcing host allowlist across redirects."""
+    parsed = urllib.parse.urlparse(req.full_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in _ALLOWED_GITHUB_HOSTS:
+        raise urllib.error.URLError(f"Blocked request to disallowed host: {host or 'unknown'}")
+    opener = urllib.request.build_opener(_SafeHostRedirectHandler(_ALLOWED_GITHUB_HOSTS))
+    return opener.open(req, timeout=timeout)
+
+
+def _validate_github_slug(owner: str, repo: str) -> None:
+    if owner in {".", ".."} or repo in {".", ".."} or ".." in owner or ".." in repo:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository owner or name.")
 
 
 def _resolve_artifacts_dir() -> Path:
@@ -629,6 +669,11 @@ def _call_byok_llm(
     repo_files: dict[str, str],
 ) -> list[dict[str, str]]:
     """Call user-supplied LLM provider via stdlib urllib.request (12s timeout; never leaks api_key)."""
+    if not _MODEL_NAME_RE.match(model) or ".." in model:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid model identifier. Use alphanumeric characters, '.', '-', '_', ':', or '/'.",
+        )
     # Keep prompt compact so small/fast models respond well under 12s
     file_chunks: list[str] = []
     budget_chars = 16000
@@ -1121,13 +1166,14 @@ def create_app() -> FastAPI:
                 ),
             )
         owner, repo, pr_num = m.group(1), m.group(2), m.group(3)
+        _validate_github_slug(owner, repo)
         diff_url = f"https://github.com/{owner}/{repo}/pull/{pr_num}.diff"
         http_req = urllib.request.Request(
             diff_url,
             headers={"User-Agent": "foresight-engine-web/0.2", "Accept": "text/plain"},
         )
         try:
-            with urllib.request.urlopen(http_req, timeout=5.0) as resp:
+            with _safe_github_urlopen(http_req, timeout=5.0) as resp:
                 raw = resp.read(_MAX_PAYLOAD_BYTES + 1)
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
             raise HTTPException(
@@ -1170,6 +1216,7 @@ def create_app() -> FastAPI:
 
         owner = m_pr.group(1) if m_pr else m_repo.group(1)  # type: ignore[union-attr]
         repo = m_pr.group(2) if m_pr else m_repo.group(2)  # type: ignore[union-attr]
+        _validate_github_slug(owner, repo)
         pr_num = int(m_pr.group(3)) if m_pr else None
         headers = {"User-Agent": "foresight-engine-web/0.3", "Accept": "application/vnd.github+json"}
 
@@ -1178,7 +1225,7 @@ def create_app() -> FastAPI:
         if pr_num is not None:
             diff_url = f"https://github.com/{owner}/{repo}/pull/{pr_num}.diff"
             try:
-                with urllib.request.urlopen(
+                with _safe_github_urlopen(
                     urllib.request.Request(diff_url, headers={"User-Agent": "foresight-engine-web/0.3"}),
                     timeout=5.0,
                 ) as resp:
@@ -1191,7 +1238,7 @@ def create_app() -> FastAPI:
         # Fetch repo file tree (recursive) via GitHub public REST API
         tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/HEAD?recursive=1"
         try:
-            with urllib.request.urlopen(
+            with _safe_github_urlopen(
                 urllib.request.Request(tree_url, headers=headers), timeout=6.0
             ) as resp:
                 tree_data = json.loads(resp.read(1024 * 1024).decode("utf-8", errors="ignore"))
@@ -1209,6 +1256,7 @@ def create_app() -> FastAPI:
             for item in tree_data.get("tree", [])
             if item.get("type") == "blob"
             and str(item.get("path", "")).endswith(".py")
+            and ".." not in str(item.get("path", ""))
             and int(item.get("size", 0)) <= 45000
         ]
         # Prioritize PR-touched files + non-test source files first
@@ -1224,7 +1272,7 @@ def create_app() -> FastAPI:
         def _fetch_one_raw(rel_path: str) -> tuple[str, str | None]:
             raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{rel_path}"
             try:
-                with urllib.request.urlopen(
+                with _safe_github_urlopen(
                     urllib.request.Request(raw_url, headers={"User-Agent": "foresight-engine-web/0.3"}),
                     timeout=3.0,
                 ) as resp:

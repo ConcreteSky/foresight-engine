@@ -81,5 +81,10 @@
   },
   "neural_ensemble": {
     "status": "skipped"
-  }
+  },
+  "trivial_2feature_logreg_loro_auroc": 0.6722,
+  "trivial_2feature_cols": [
+    "step_frac",
+    "diff_lines_total"
+  ]
 }

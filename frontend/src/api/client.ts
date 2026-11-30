@@ -128,6 +128,7 @@ export interface BenchmarksResponse {
         clean_pass: { delta: number; ci95: [number, number]; p_value: number };
         regression: { delta: number; ci95: [number, number]; p_value: number };
         mean_steps: { delta: number; ci95: [number, number]; p_value: number };
+        mean_tokens?: { delta: number; ci95: [number, number]; p_value: number };
       }
     >;
   } | null;

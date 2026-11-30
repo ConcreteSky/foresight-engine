@@ -8,7 +8,7 @@ interface BenchmarkPanelProps {
 
 const POLICY_LABELS: Record<string, string> = {
   strong_heuristic: "Strong Heuristic Baseline",
-  matched_token_best_of_n: "Matched-Token Best-of-N",
+  matched_token_best_of_n: "Best-of-N (40k Cap)",
   depth1_prm: "Depth-1 PRM (Pre-Commit Only)",
   foresight_tree_search: "Foresight Tree Search (Full)",
 };
@@ -201,13 +201,13 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                     <th>Comparison</th>
                     <th>Clean-Pass Δ (95% CI, p)</th>
                     <th>Regression Δ (95% CI, p)</th>
-                    <th>Steps Δ</th>
+                    <th>Tokens Δ</th>
                   </tr>
                 </thead>
                 <tbody>
                   {Object.entries(benchmarks.bootstrap_ci.paired_deltas).map(([pair, d]) => (
                     <tr key={pair}>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>{pair}</td>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>{pair.replace("matched_token_best_of_n", "best_of_n_40k")}</td>
                       <td className="mono" style={{ fontSize: "0.72rem" }}>
                         {(d.clean_pass.delta * 100 >= 0 ? "+" : "")}
                         {(d.clean_pass.delta * 100).toFixed(2)}pp [{(d.clean_pass.ci95[0] * 100).toFixed(2)}, {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (p={d.clean_pass.p_value.toFixed(3)})
@@ -217,8 +217,9 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                         {(d.regression.delta * 100).toFixed(2)}pp [{(d.regression.ci95[0] * 100).toFixed(2)}, {(d.regression.ci95[1] * 100).toFixed(2)}] (p={d.regression.p_value.toFixed(3)})
                       </td>
                       <td className="mono" style={{ fontSize: "0.72rem" }}>
-                        {d.mean_steps.delta >= 0 ? "+" : ""}
-                        {d.mean_steps.delta.toFixed(1)}
+                        {d.mean_tokens
+                          ? `${d.mean_tokens.delta >= 0 ? "+" : ""}${Math.round(d.mean_tokens.delta).toLocaleString()}`
+                          : `${d.mean_steps.delta >= 0 ? "+" : ""}${d.mean_steps.delta.toFixed(1)} steps`}
                       </td>
                     </tr>
                   ))}
