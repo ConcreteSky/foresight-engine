@@ -17,3 +17,5 @@ __pycache__
 .pytest_cache
 .ruff_cache
 .git
+artifacts/exp0b_benchmark.json
+artifacts/error_analysis.json

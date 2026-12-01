@@ -115,7 +115,7 @@ def run_error_analysis(
     indexed = list(zip(records, oof_preds, raw_risk, cal_risk))
 
     # Sort descending by risk for False Positives
-    for rec, pred, r_raw, r_cal in sorted(indexed, key=lambda x: x[2], reverse=True):
+    for rec, pred, r_raw, _r_cal in sorted(indexed, key=lambda x: x[2], reverse=True):
         if int(rec["y_unverified_failure"]) == 0 and r_raw >= 0.5:
             cat = categorize_false_positive(rec)
             fp_taxonomy[cat] += 1
@@ -142,7 +142,7 @@ def run_error_analysis(
                 )
 
     # Sort ascending by risk for False Negatives
-    for rec, pred, r_raw, r_cal in sorted(indexed, key=lambda x: x[2]):
+    for rec, pred, r_raw, _r_cal in sorted(indexed, key=lambda x: x[2]):
         if int(rec["y_unverified_failure"]) == 1 and r_raw < 0.5:
             cat = categorize_false_negative(rec)
             fn_taxonomy[cat] += 1
