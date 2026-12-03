@@ -161,9 +161,9 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
     const laneSpacing = 92;
     const padTop = 44;
     const padBottom = 42;
-    const nodeRadius = 16;
+    const nodeRadius = 17;
     const outcomePillOffset = 46;
-    const outcomePillWidth = 96;
+    const outcomePillWidth = 104;
 
     const width = Math.max(
       560,
@@ -206,13 +206,13 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
       : "";
 
   return (
-    <section className="panel horizon-panel" aria-label="Recorded Rollout Tree">
+    <section className="panel horizon-panel" aria-label="Example Branching Tree">
       <div className="horizon-header">
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
-          <strong className="mono" style={{ fontSize: "0.875rem", color: "var(--ink-white)" }}>
+          <strong className="mono" style={{ fontSize: "1.15rem", color: "var(--ink-white)" }}>
             {trajectory.instance_id}
           </strong>
-          <span style={{ fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
+          <span style={{ fontSize: "0.875rem", color: "var(--pencil-mid)" }}>
             {trajectory.repo} · {layout.branches.length} rollout
             {layout.branches.length === 1 ? "" : "s"}
           </span>
@@ -224,7 +224,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
               style={{
                 width: 14,
                 height: 2,
-                background: "#22c55e",
+                background: "#a78bfa",
                 display: "inline-block",
                 borderRadius: 1,
               }}
@@ -272,14 +272,14 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
       </div>
 
       {layout.branches.length === 0 ? (
-        <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--pencil-mid)" }}>
-          No recorded steps available for this issue.
+        <p style={{ margin: 0, fontSize: "0.95rem", color: "var(--pencil-mid)" }}>
+          No example steps available for this issue.
         </p>
       ) : (
         <div className="horizon-scroll">
           <svg
             role="img"
-            aria-label="Recorded Rollout Branching Tree"
+            aria-label="Example Branching Tree"
             width={layout.width}
             height={layout.height}
             style={{ display: "block" }}
@@ -296,7 +296,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
               const stroke = isFirstVeto
                 ? "#ef4444"
                 : branch.resolved
-                  ? "#22c55e"
+                  ? "#a78bfa"
                   : "#80848e";
 
               return (
@@ -331,7 +331,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                     const stroke = isVetoEdge
                       ? "#ef4444"
                       : branch.resolved
-                        ? "#22c55e"
+                        ? "#a78bfa"
                         : "#80848e";
                     const midX = (x1 + x2) / 2;
 
@@ -353,11 +353,11 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                               {milestone.collapsedBefore === 1 ? "step" : "steps"} collapsed
                             </title>
                             <rect
-                              x={midX - 24}
-                              y={laneY - 11}
-                              width={48}
-                              height={22}
-                              rx={11}
+                              x={midX - 26}
+                              y={laneY - 12}
+                              width={52}
+                              height={24}
+                              rx={12}
                               fill="#1e1f22"
                               stroke="#4e5058"
                               strokeWidth={1}
@@ -366,7 +366,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                               x={midX}
                               y={laneY + 4}
                               textAnchor="middle"
-                              fill="#b5bac1"
+                              fill="#d1d5db"
                               fontSize={12}
                               fontFamily="var(--font-mono)"
                             >
@@ -384,27 +384,27 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                     y1={laneY}
                     x2={pillX}
                     y2={laneY}
-                    stroke={branch.resolved ? "#22c55e" : "#80848e"}
+                    stroke={branch.resolved ? "#a78bfa" : "#80848e"}
                     strokeWidth={branch.resolved ? 2.2 : 1.6}
                   />
 
                   <g transform={`translate(${pillX}, ${laneY})`}>
                     <rect
                       x={0}
-                      y={-13}
+                      y={-14}
                       width={layout.outcomePillWidth}
-                      height={26}
-                      rx={13}
-                      fill={branch.resolved ? "rgba(34, 197, 94, 0.14)" : "#2b2d31"}
-                      stroke={branch.resolved ? "#22c55e" : "#4e5058"}
+                      height={28}
+                      rx={14}
+                      fill={branch.resolved ? "rgba(167, 139, 250, 0.16)" : "#2b2d31"}
+                      stroke={branch.resolved ? "#a78bfa" : "#4e5058"}
                       strokeWidth={1.4}
                     />
                     <text
                       x={layout.outcomePillWidth / 2}
-                      y={4}
+                      y={4.5}
                       textAnchor="middle"
-                      fill={branch.resolved ? "#ffffff" : "#b5bac1"}
-                      fontSize={12}
+                      fill={branch.resolved ? "#f3f4f6" : "#d1d5db"}
+                      fontSize={12.5}
                       fontWeight={branch.resolved ? 600 : 500}
                       fontFamily="var(--font-sans)"
                     >
@@ -419,20 +419,20 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
             <g transform={`translate(${layout.rootX}, ${layout.rootY})`}>
               <rect
                 x={-layout.rootHalfWidth}
-                y={-15}
+                y={-16}
                 width={layout.rootHalfWidth * 2}
-                height={30}
-                rx={15}
+                height={32}
+                rx={16}
                 fill="#1e1f22"
                 stroke="#80848e"
                 strokeWidth={1.6}
               />
               <text
                 x={0}
-                y={4}
+                y={4.5}
                 textAnchor="middle"
-                fill="#ffffff"
-                fontSize={12}
+                fill="#f3f4f6"
+                fontSize={12.5}
                 fontWeight={600}
                 fontFamily="var(--font-sans)"
               >
@@ -457,7 +457,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                   : isFork
                     ? "#132544"
                     : branch.resolved
-                      ? "#142e1f"
+                      ? "#2b2144"
                       : "#2b2d31";
                 const stroke = isSelected
                   ? "#ffffff"
@@ -468,7 +468,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                       : isBacktrack
                         ? "#b5bac1"
                         : branch.resolved
-                          ? "#22c55e"
+                          ? "#a78bfa"
                           : "#80848e";
 
                 const selectThisNode = () => setSelectedNodeId(node.node_id);
@@ -509,10 +509,10 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                       strokeDasharray={isVeto || isBacktrack ? "4 2" : undefined}
                     />
                     <text
-                      y={4}
+                      y={4.5}
                       textAnchor="middle"
-                      fill="#ffffff"
-                      fontSize={12}
+                      fill="#f3f4f6"
+                      fontSize={12.5}
                       fontWeight={600}
                       fontFamily="var(--font-mono)"
                     >
@@ -521,10 +521,10 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
 
                     {(isVeto || isFork || isBacktrack) && (
                       <text
-                        y={34}
+                        y={35}
                         textAnchor="middle"
-                        fill={isVeto ? "#f87171" : isFork ? "#60a5fa" : "#dbdee1"}
-                        fontSize={12}
+                        fill={isVeto ? "#f87171" : isFork ? "#60a5fa" : "#d1d5db"}
+                        fontSize={12.5}
                         fontWeight={700}
                         fontFamily="var(--font-mono)"
                       >
@@ -546,7 +546,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
             <span className="field-label" style={{ margin: 0 }}>
               Selected Step
             </span>
-            <p style={{ margin: "6px 0 0", fontSize: "0.875rem", color: "var(--pencil-light)" }}>
+            <p style={{ margin: "6px 0 0", fontSize: "0.92rem", color: "var(--pencil-light)" }}>
               Click or press Enter on any step node above to inspect its decision, plain-English
               explanation, diff, and scores.
             </p>
@@ -554,11 +554,11 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
         ) : (
           <div key={selectedNode.node_id}>
             <div className="selected-step-header">
-              <strong className="mono" style={{ fontSize: "0.875rem", color: "var(--ink-white)" }}>
+              <strong className="mono" style={{ fontSize: "1rem", color: "var(--ink-white)" }}>
                 Step {selectedNode.step_idx + 1}
               </strong>
               {selectedBadge && <span {...selectedBadge}>{selectedDecision}</span>}
-              <span style={{ fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
+              <span style={{ fontSize: "0.875rem", color: "var(--pencil-mid)" }}>
                 {selectedNode.ground_truth_resolved ? "Resolved rollout" : "Failed rollout"}
               </span>
             </div>
@@ -566,9 +566,9 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
             <p
               style={{
                 margin: "8px 0 0",
-                fontSize: "0.875rem",
+                fontSize: "0.92rem",
                 color: "var(--ink-body)",
-                lineHeight: 1.5,
+                lineHeight: 1.55,
               }}
             >
               {formatExplanation(selectedNode.explanation)}
@@ -578,7 +578,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
               <details className="selected-step-details">
                 <summary
                   className="details-summary"
-                  style={{ padding: "8px 12px", fontSize: "0.75rem" }}
+                  style={{ padding: "8px 12px", fontSize: "0.875rem" }}
                 >
                   Show diff
                 </summary>
@@ -587,7 +587,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
                   style={{
                     margin: 0,
                     padding: "0 12px 12px",
-                    fontSize: "0.75rem",
+                    fontSize: "0.85rem",
                     color: "var(--pencil-bright)",
                     overflowX: "auto",
                     whiteSpace: "pre-wrap",
@@ -602,7 +602,7 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(({ t
             <details className="selected-step-details">
               <summary
                 className="details-summary"
-                style={{ padding: "8px 12px", fontSize: "0.75rem" }}
+                style={{ padding: "8px 12px", fontSize: "0.875rem" }}
               >
                 Scores
               </summary>

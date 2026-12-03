@@ -94,7 +94,7 @@ function renderArmCard(
             className="mono"
             style={{
               margin: 0,
-              fontSize: "1rem",
+              fontSize: "1.1rem",
               color: "var(--pencil-bright)",
             }}
           >
@@ -109,7 +109,7 @@ function renderArmCard(
           <dd
             style={{
               margin: 0,
-              fontSize: "0.88rem",
+              fontSize: "0.92rem",
               color: "var(--pencil-light)",
             }}
           >
@@ -226,7 +226,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
           className="mono"
           style={{
             margin: 0,
-            fontSize: "0.82rem",
+            fontSize: "0.88rem",
             color: "var(--pencil-light)",
           }}
         >
@@ -257,7 +257,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
       <p
         style={{
           margin: "10px 0 0",
-          fontSize: "0.8rem",
+          fontSize: "0.875rem",
           color: "var(--pencil-light)",
         }}
       >
@@ -269,7 +269,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
       <section className="panel" style={{ marginTop: 20 }}>
         <h3 className="panel-title">What Foresight did</h3>
         {nonCommitSteps.length === 0 ? (
-          <p style={{ margin: 0, color: "var(--pencil-light)", fontSize: "0.88rem" }}>
+          <p style={{ margin: 0, color: "var(--pencil-light)", fontSize: "0.92rem" }}>
             Foresight committed every step in this run.
           </p>
         ) : (
@@ -298,7 +298,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
                       flexWrap: "wrap",
                     }}
                   >
-                    <strong className="mono" style={{ fontSize: "0.8rem", color: "var(--ink-white)" }}>
+                    <strong className="mono" style={{ fontSize: "0.92rem", color: "var(--ink-white)" }}>
                       Step {node.step_idx}
                     </strong>
                     <span {...badgeProps}>{decision}</span>
@@ -307,9 +307,9 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
                   <p
                     style={{
                       margin: "6px 0 0",
-                      fontSize: "0.86rem",
+                      fontSize: "0.92rem",
                       color: "var(--ink-body)",
-                      lineHeight: 1.5,
+                      lineHeight: 1.55,
                     }}
                   >
                     {formatExplanation(node.explanation)}
@@ -319,7 +319,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
                     <details style={{ marginTop: 8 }}>
                       <summary
                         className="details-summary"
-                        style={{ padding: "4px 0", fontSize: "0.78rem" }}
+                        style={{ padding: "4px 0", fontSize: "0.875rem" }}
                       >
                         Show diff
                       </summary>
@@ -331,7 +331,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
                           background: "var(--bg-input)",
                           border: "1px solid var(--pencil-faint)",
                           borderRadius: 2,
-                          fontSize: "0.75rem",
+                          fontSize: "0.85rem",
                           color: "var(--pencil-bright)",
                           overflowX: "auto",
                           whiteSpace: "pre-wrap",
@@ -353,7 +353,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
       <p
         style={{
           margin: "16px 0 0",
-          fontSize: "0.8rem",
+          fontSize: "0.875rem",
           color: "var(--pencil-mid)",
         }}
       >

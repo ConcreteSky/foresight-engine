@@ -106,12 +106,12 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
   }
 
   // Responsive SVG Risk-Coverage Chart geometry
-  const vbWidth = 460;
-  const vbHeight = 250;
-  const plotLeft = 64;
-  const plotRight = 436;
-  const plotTop = 22;
-  const plotBottom = 196;
+  const vbWidth = 480;
+  const vbHeight = 260;
+  const plotLeft = 68;
+  const plotRight = 454;
+  const plotTop = 24;
+  const plotBottom = 200;
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
 
@@ -161,11 +161,11 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
 
       {/* 4-KPI Row */}
       <div className="kpi-row">
-        <div className="panel" style={{ padding: 16 }}>
+        <div className="panel" style={{ padding: 18 }}>
           <div className="metric-cell-label">Cross-Repo LORO AUROC</div>
           <div
             className="metric-cell-val"
-            style={{ fontSize: "1.125rem", display: "flex", alignItems: "center", gap: 8 }}
+            style={{ fontSize: "1.4rem", display: "flex", alignItems: "center", gap: 8 }}
           >
             <span className="fremen-dot" />
             <span>{cal.overall_auroc.toFixed(4)}</span>
@@ -175,9 +175,9 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
           </div>
         </div>
 
-        <div className="panel" style={{ padding: 16 }}>
+        <div className="panel" style={{ padding: 18 }}>
           <div className="metric-cell-label">Veto Precision</div>
-          <div className="metric-cell-val" style={{ fontSize: "1.125rem" }}>
+          <div className="metric-cell-val" style={{ fontSize: "1.4rem" }}>
             {(cal.veto_precision * 100).toFixed(2)}%
           </div>
           <div className="mono kpi-subtitle">
@@ -185,9 +185,9 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
           </div>
         </div>
 
-        <div className="panel" style={{ padding: 16 }}>
+        <div className="panel" style={{ padding: 18 }}>
           <div className="metric-cell-label">False-Veto Rate on Wins</div>
-          <div className="metric-cell-val" style={{ fontSize: "1.125rem" }}>
+          <div className="metric-cell-val" style={{ fontSize: "1.4rem" }}>
             {((cal.false_veto_rate_on_pass ?? 0) * 100).toFixed(2)}%
           </div>
           <div className="mono kpi-subtitle">
@@ -195,9 +195,9 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
           </div>
         </div>
 
-        <div className="panel" style={{ padding: 16 }}>
+        <div className="panel" style={{ padding: 18 }}>
           <div className="metric-cell-label">Foresight Regression Rate</div>
-          <div className="metric-cell-val" style={{ fontSize: "1.125rem" }}>
+          <div className="metric-cell-val" style={{ fontSize: "1.4rem" }}>
             {foresightSummary ? `${(foresightSummary.regression_rate * 100).toFixed(2)}%` : "—"}
           </div>
           <div className="mono kpi-subtitle">{regressionSubtitle}</div>
@@ -240,8 +240,8 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                     x={plotLeft - 8}
                     y={y + 4}
                     textAnchor="end"
-                    fill="#b5bac1"
-                    fontSize="12"
+                    fill="#d1d5db"
+                    fontSize="12.5"
                     fontFamily="var(--font-mono)"
                   >
                     {pct}%
@@ -258,10 +258,10 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                   <line x1={x} y1={plotBottom} x2={x} y2={plotBottom + 4} stroke="#4e5058" />
                   <text
                     x={x}
-                    y={plotBottom + 18}
+                    y={plotBottom + 19}
                     textAnchor="middle"
-                    fill="#b5bac1"
-                    fontSize="12"
+                    fill="#d1d5db"
+                    fontSize="12.5"
                     fontFamily="var(--font-mono)"
                   >
                     {pct}%
@@ -287,8 +287,8 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               x={opX - 6}
               y={plotTop + 12}
               textAnchor="end"
-              fill="#dbdee1"
-              fontSize="12"
+              fill="#f3f4f6"
+              fontSize="12.5"
               fontFamily="var(--font-mono)"
             >
               Operating point ({(operatingCoverage * 100).toFixed(1)}%)
@@ -325,8 +325,8 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               x={(plotLeft + plotRight) / 2}
               y={vbHeight - 10}
               textAnchor="middle"
-              fill="#dbdee1"
-              fontSize="12"
+              fill="#f3f4f6"
+              fontSize="13"
               fontFamily="var(--font-sans)"
             >
               Coverage (% of steps accepted without fork)
@@ -335,8 +335,8 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               x={16}
               y={(plotTop + plotBottom) / 2}
               textAnchor="middle"
-              fill="#dbdee1"
-              fontSize="12"
+              fill="#f3f4f6"
+              fontSize="13"
               fontFamily="var(--font-sans)"
               transform={`rotate(-90 16 ${(plotTop + plotBottom) / 2})`}
             >
@@ -350,7 +350,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
           </p>
 
           {stats && (
-            <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)", marginTop: 12 }}>
+            <div className="mono" style={{ fontSize: "0.85rem", color: "var(--pencil-mid)", marginTop: 12 }}>
               Dataset: {benchmarks.source_dataset}
               <br />
               {stats.num_issues} issues · {stats.num_trajectories} trajectories ·{" "}
@@ -364,7 +364,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
           <h3 className="panel-title">
             Equal Token Cap {tokenCapK ? `(${tokenCapK}k)` : ""} — Offline Rollout Replay{" "}
             {benchmarks.token_budget != null && (
-              <span className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)", fontWeight: 400 }}>
+              <span className="mono" style={{ fontSize: "0.875rem", color: "var(--pencil-mid)", fontWeight: 400 }}>
                 (cap {benchmarks.token_budget.toLocaleString()} tok)
               </span>
             )}
@@ -399,7 +399,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
             </table>
           </div>
 
-          <p style={{ margin: "12px 0 0", fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
+          <p style={{ margin: "12px 0 0", fontSize: "0.85rem", color: "var(--pencil-mid)" }}>
             Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories
             offline; it is an offline proxy and does not capture how a live agent&apos;s subsequent
             steps would change after a veto or backtrack.
@@ -426,24 +426,24 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                     <tbody>
                       {pairedDeltaEntries.map(([pair, d]) => (
                         <tr key={pair}>
-                          <td className="mono" style={{ fontSize: "0.75rem" }}>
+                          <td className="mono" style={{ fontSize: "0.85rem" }}>
                             {formatPairedDeltaLabel(pair)}
                           </td>
-                          <td className="mono" style={{ fontSize: "0.75rem" }}>
+                          <td className="mono" style={{ fontSize: "0.85rem" }}>
                             {d.clean_pass.delta * 100 >= 0 ? "+" : ""}
                             {(d.clean_pass.delta * 100).toFixed(2)}pp [
                             {(d.clean_pass.ci95[0] * 100).toFixed(2)},{" "}
                             {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (
                             {formatPValue(d.clean_pass.p_value)})
                           </td>
-                          <td className="mono" style={{ fontSize: "0.75rem" }}>
+                          <td className="mono" style={{ fontSize: "0.85rem" }}>
                             {d.regression.delta * 100 >= 0 ? "+" : ""}
                             {(d.regression.delta * 100).toFixed(2)}pp [
                             {(d.regression.ci95[0] * 100).toFixed(2)},{" "}
                             {(d.regression.ci95[1] * 100).toFixed(2)}] (
                             {formatPValue(d.regression.p_value)})
                           </td>
-                          <td className="mono" style={{ fontSize: "0.75rem" }}>
+                          <td className="mono" style={{ fontSize: "0.85rem" }}>
                             {d.mean_tokens
                               ? `${d.mean_tokens.delta >= 0 ? "+" : ""}${Math.round(d.mean_tokens.delta).toLocaleString()}`
                               : `${d.mean_steps.delta >= 0 ? "+" : ""}${d.mean_steps.delta.toFixed(1)} steps`}
@@ -462,7 +462,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               <div className="field-label" style={{ marginBottom: 8 }}>
                 Data-Scaling Curve (10-Fold LORO, CPU Tabular PRM)
               </div>
-              <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+              <div className="mono" style={{ fontSize: "0.85rem", color: "var(--pencil-light)" }}>
                 {benchmarks.scaling_curve.points
                   .map(
                     (pt) =>
@@ -478,7 +478,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               marginTop: 16,
               paddingTop: 12,
               borderTop: "1px solid var(--pencil-faint)",
-              fontSize: "0.875rem",
+              fontSize: "0.92rem",
               display: "flex",
               gap: 16,
               flexWrap: "wrap",

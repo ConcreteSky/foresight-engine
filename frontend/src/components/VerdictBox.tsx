@@ -86,12 +86,12 @@ export const VerdictBox: React.FC<VerdictBoxProps> = ({ result }) => {
           >
             {decision}
           </span>
-          <strong style={{ color: "var(--ink-white)", fontSize: "0.98rem" }}>
+          <strong style={{ color: "var(--ink-white)", fontSize: "1.15rem" }}>
             {meta.headline}
           </strong>
         </div>
         {branchLabel && (
-          <span className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+          <span className="mono" style={{ fontSize: "0.875rem", color: "var(--pencil-light)" }}>
             {branchLabel}
           </span>
         )}

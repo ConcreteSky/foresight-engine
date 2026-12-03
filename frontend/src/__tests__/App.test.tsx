@@ -406,6 +406,7 @@ describe("Foresight Engine Try It Live Redesign", () => {
     // No prefilled values, no Try Example (handwritten), no results/X-Ray/Step 2 on load
     const urlInput = screen.getByLabelText("Public GitHub repository or PR URL") as HTMLInputElement;
     expect(urlInput.value).toBe("");
+    expect(screen.getByRole("button", { name: "Example case" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Try Example/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("blast-radius-xray")).not.toBeInTheDocument();
     expect(screen.queryByTestId("verdict-box")).not.toBeInTheDocument();
@@ -451,16 +452,15 @@ describe("Foresight Engine Try It Live Redesign", () => {
     expect(step3).toHaveAttribute("data-active", "true");
   });
 
-  it("keeps Advanced section collapsed by default and opens on click to reveal BYOK, extra patches, and gating sensitivity", async () => {
+  it("shows Advanced section open by default to reveal BYOK, extra patches, and gating sensitivity", async () => {
     window.sessionStorage.setItem("foresight_intro_seen", "1");
     render(<App />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 
-    const advanced = screen.getByTestId("advanced-panel") as HTMLDetailsElement;
-    expect(advanced.open).toBe(false);
-
-    fireEvent.click(within(advanced).getByText("Advanced"));
-    expect(advanced.open).toBe(true);
+    const advanced = screen.getByTestId("advanced-panel");
+    expect(advanced.tagName).toBe("SECTION");
+    expect(advanced).toBeVisible();
+    expect(within(advanced).getByRole("heading", { name: "Advanced" })).toBeInTheDocument();
 
     expect(within(advanced).getByRole("button", { name: "Live LLM (BYOK)" })).toBeInTheDocument();
     expect(within(advanced).getByText(/Compare extra patches/)).toBeInTheDocument();
@@ -859,7 +859,6 @@ describe("Tab State, Loading, Calibrated Thresholds & Error Handling", () => {
     render(<App />);
     await loadCodeViaGitHub();
 
-    fireEvent.click(screen.getByText("Advanced"));
     fireEvent.click(screen.getByRole("button", { name: "Live LLM (BYOK)" }));
 
     // Missing key first
@@ -936,7 +935,7 @@ describe("Agent Replays Tab", () => {
     });
 
     // Branching tree SVG renders with plain-English legend and no step slider
-    const treeSvg = screen.getByRole("img", { name: "Recorded Rollout Branching Tree" });
+    const treeSvg = screen.getByRole("img", { name: "Example Branching Tree" });
     expect(treeSvg).toBeInTheDocument();
     expect(within(treeSvg as unknown as HTMLElement).getByText("Issue Start")).toBeInTheDocument();
     expect(screen.getByText("Resolved path")).toBeInTheDocument();
