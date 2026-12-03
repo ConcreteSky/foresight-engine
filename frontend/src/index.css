@@ -1,9 +1,9 @@
 :root {
   /* Discord-style dark gray canvas & translucent glass surfaces */
   --bg-page: #1e1f22;
-  --bg-surface: rgba(24, 25, 29, 0.84);
-  --bg-elevated: rgba(32, 34, 40, 0.88);
-  --bg-input: rgba(20, 21, 25, 0.90);
+  --bg-surface: rgba(24, 25, 29, 0.68);
+  --bg-elevated: rgba(32, 34, 40, 0.74);
+  --bg-input: rgba(20, 21, 25, 0.78);
 
   /* Pencil-on-paper grays: crisp 1px outlines, hairlines, schematic strokes */
   --pencil-faint: #383a40;
@@ -286,8 +286,8 @@ a:hover {
 
 .intro-block {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 16px;
@@ -365,8 +365,8 @@ a:hover {
 /* Hairline Surfaces */
 .panel {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 18px;
@@ -512,8 +512,8 @@ select:focus {
   gap: 8px 16px;
   padding: 12px 16px;
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   font-size: 0.9rem;
@@ -633,8 +633,8 @@ input[type="range"]::-moz-range-thumb {
 /* Verdict Banners */
 .verdict-banner {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 18px;
@@ -930,8 +930,8 @@ input[type="range"]::-moz-range-thumb {
   align-items: center;
   gap: 8px;
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 12px;
@@ -941,8 +941,8 @@ input[type="range"]::-moz-range-thumb {
 /* Blast-Radius X-Ray strip */
 .xray-strip {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-faint);
   border-radius: 2px;
   padding: 14px;
@@ -970,8 +970,8 @@ input[type="range"]::-moz-range-thumb {
 /* Full-width centerpiece tree canvas */
 .tree-canvas-panel {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 18px;
@@ -1092,8 +1092,8 @@ input[type="range"]::-moz-range-thumb {
 
 .details-panel {
   background: var(--bg-surface);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--pencil-faint);
   border-radius: 2px;
   margin-bottom: 16px;

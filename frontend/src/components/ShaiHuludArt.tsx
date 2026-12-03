@@ -87,7 +87,7 @@ interface SandwormBackdropProps {
  */
 export const SandwormBackdrop: React.FC<SandwormBackdropProps> = React.memo(({ variant = "workspace" }) => {
   const isWorkspace = variant === "workspace";
-  const opacity = isWorkspace ? 0.16 : 0.19;
+  const opacity = isWorkspace ? 0.32 : 0.19;
 
   const geometry = useMemo(() => {
     if (isWorkspace) {
