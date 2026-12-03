@@ -254,13 +254,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
         )}
       </div>
 
-      <p
-        style={{
-          margin: "10px 0 0",
-          fontSize: "0.875rem",
-          color: "var(--pencil-light)",
-        }}
-      >
+      <p className="replay-note">
         Steps count executed steps in the replayed trajectory; in the benchmark replay, forked
         branches are charged to tokens but excluded from step counts.
       </p>
@@ -350,13 +344,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
       </section>
 
       {/* (d) Bottom caption */}
-      <p
-        style={{
-          margin: "16px 0 0",
-          fontSize: "0.875rem",
-          color: "var(--pencil-mid)",
-        }}
-      >
+      <p className="replay-note" style={{ color: "var(--pencil-light)" }}>
         Offline replay of recorded runs. It does not show how a live agent would behave after a
         veto or backtrack.
       </p>
