@@ -1,18 +1,18 @@
-# Benchmarks & Evaluation Report (v3.0 — 1,500 Issues · Leak-Free)
+# Benchmarks & Evaluation Report (v3.0 — 1,500 Issues · Leakage-Checked)
 
 All metrics below come from real streamed trajectories (`nebius/SWE-agent-trajectories`: **8,570 trajectories**, **1,500 issues**, **725 distinct Python repositories**, **188,917 step records**) evaluated under strict repo-disjoint 10-fold Leave-Repos-Out (`GroupKFold` by `repo`) cross-validation on `local_cpu` with natural prevalence (`9.66%` base rollout pass rate). Zero synthetic, smoothed, or placeholder numbers are used.
 
 ---
 
-## 1. Gate 0A — Prefix-Invariant Zero-Leakage & Cross-Repo LORO Calibration
+## 1. Gate 0A — Prefix-Invariant & Cross-Repo LORO Calibration (Leakage-Checked)
 
 | Check / Metric | v2.0 (350 issues · 250 repos) | **v3.0 (1,500 issues · 725 repos)** | Status |
 | :--- | :---: | :---: | :---: |
-| Prefix-invariance & zero-leakage suite (`pytest`) | 40/40 | **43 / 43 passed** | **PASS** |
+| Prefix-invariance & leakage-check suite (`pytest`) | 40/40 | **43 / 43 passed** | **PASS** |
 | Parsed edit steps / non-zero `call_graph_fan_in` | `14,586` / `2,147` | **`65,863`** / **`12,688`** (`11.41%` of edits) | **PASS** |
 | Real non-zero `ruff_new_errors` steps (`--use-ruff`) | `7,299` | **`32,868`** | **PASS** |
-| **Trivial 2-Feature Logistic Regression (`step_frac + diff_lines_total`)** | — | **`0.6722`** | **BASELINE** |
-| **CPU Tabular 5-Model LORO Cross-Repo AUROC (15 scalars)** | `0.6939` | **`0.6970`** (`+0.0248` vs. 2-feat) | **VERIFIED** |
+| **Trivial 3-Feature Logistic Regression (`step_frac`, `source_diff_lines`, `test_diff_ratio`)** | — | **`0.6791`** (`0.6761` for 2-feat `step_frac`, `source_diff_lines`) | **BASELINE** |
+| **CPU Tabular 5-Model LORO Cross-Repo AUROC (15 scalars)** | `0.6939` | **`0.6970`** (`+0.0179` vs. 3-feat) | **REPORTED** |
 | **Base Failure Rate** | `94.18%` | **`95.03%`** | **REPORTED** |
 | **Calibrated Veto Precision** | `98.69%` | **`98.95%`** (`+3.92 pp` lift) | **PASS** |
 | **Veto Recall on Failing Steps** | `19.91%` | **`8.81%`** (conservative gate) | **REPORTED** |
@@ -38,7 +38,7 @@ Evaluated on all **1,500 held-out issues** across **725 unseen repositories** us
 | Policy | Clean-Pass Rate (95% CI) | Raw Pass Rate (95% CI) | Regression Rate (95% CI) | Mean Tokens | Mean Steps\* (95% CI) | Vetoes | Forks | Backtracks |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Strong Heuristic Baseline** | `7.53%` `[6.27%, 8.87%]` | `8.00%` `[6.67%, 9.40%]` | `3.07%` `[2.20%, 4.00%]` | `14,263` | `41.52` `[40.29, 42.65]` | `5,517` | `0` | `161` |
-| **Best-of-N (40k Cap)** | `8.27%` `[7.00%, 9.67%]` | `8.80%` `[7.47%, 10.27%]` | `6.80%` `[5.53%, 8.07%]` | `30,902` | `87.63` `[86.53, 88.73]` | `0` | `0` | `0` |
+| **Best-of-N (40k cap)** | `8.27%` `[7.00%, 9.67%]` | `8.80%` `[7.47%, 10.27%]` | `6.80%` `[5.53%, 8.07%]` | `30,902` | `87.63` `[86.53, 88.73]` | `0` | `0` | `0` |
 | **Depth-1 PRM** ($M_{\text{pre}}$ only) | `10.13%` `[8.67%, 11.67%]` | `10.60%` `[9.13%, 12.20%]` | `4.20%` `[3.27%, 5.20%]` | `29,457` | `83.37` `[81.78, 84.93]` | `2,641` | `0` | `0` |
 | **Foresight Tree Search (Full)** | **`10.33%`** `[8.87%, 11.80%]` | `10.80%` `[9.33%, 12.33%]` | **`4.27%`** `[3.27%, 5.33%]` | **`26,711`** | `42.56` `[41.63, 43.48]` | `2,563` | `2,873` | `3,731` |
 
@@ -46,16 +46,37 @@ Evaluated on all **1,500 held-out issues** across **725 unseen repositories** us
 | Comparison | Clean-Pass Δ (95% CI, `p`) | Regression Δ (95% CI, `p`) | Mean Tokens Δ (95% CI, `p`) |
 | :--- | :---: | :---: | :---: |
 | **Foresight Tree − Strong Heuristic** | **`+2.80 pp`** `[+1.60, +4.00]` (**`p < 0.001`**) | `+1.20 pp` `[+0.13, +2.33]` (`p = 0.029`) | `+12,448` `[+11,985, +12,903]` (`p < 0.001`) |
-| **Foresight Tree − Best-of-N (40k Cap)** | **`+2.07 pp`** `[+0.93, +3.27]` (**`p < 0.001`**) | **`-2.53 pp`** `[-3.87, -1.27]` (**`p < 0.001`**) | **`-4,191`** `[-4,587, -3,804]` (**`p < 0.001`**, `-13.6%`) |
-| **Depth-1 PRM − Best-of-N (40k Cap)** | **`+1.87 pp`** `[+0.73, +3.07]` (**`p = 0.001`**) | **`-2.60 pp`** `[-3.80, -1.33]` (**`p < 0.001`**) | **`-1,445`** `[-1,904, -970]` (**`p < 0.001`**, `-4.7%`) |
+| **Foresight Tree − Best-of-N (40k cap)** | **`+2.07 pp`** `[+0.93, +3.27]` (**`p < 0.001`**) | **`-2.53 pp`** `[-3.87, -1.27]` (**`p < 0.001`**) | **`-4,191`** `[-4,587, -3,804]` (**`p < 0.001`**, `-13.6%`) |
+| **Depth-1 PRM − Best-of-N (40k cap)** | **`+1.87 pp`** `[+0.73, +3.07]` (**`p = 0.001`**) | **`-2.60 pp`** `[-3.80, -1.33]` (**`p < 0.001`**) | **`-1,445`** `[-1,904, -970]` (**`p < 0.001`**, `-4.7%`) |
 | **Foresight Tree − Depth-1 PRM** | `+0.20 pp` `[-0.67, +1.00]` (`p = 0.684`) | `+0.07 pp` `[-0.87, +0.93]` (`p = 0.976`) | **`-2,746`** `[-3,160, -2,334]` (**`p < 0.001`**, `-9.3%`) |
 
-\*`Mean Steps` counts committed execution steps along explored paths (excluding vetoed steps, forked sibling probes, and skipped sibling prefixes when switching branches). `Mean Tokens` includes all executed steps plus veto re-proposals and fork probes, making **Mean Tokens** the fairer compute comparison. Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack.
+\*`Mean Steps` sums executed steps across probed/aborted rollouts and excludes vetoed/forked steps, so **Mean Tokens** (`-13.6%` / `-4,191` tokens vs. Best-of-N (40k cap); `-9.3%` / `-2,746` tokens vs. Depth-1 PRM) is the primary efficiency metric. Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack.
 
 ### Key Takeaways (v3.0)
-- **Statistically significant offline gains over both baselines (`N = 1,500`):** Foresight Tree Search outperforms Strong Heuristic by `+2.80 pp` Clean-Pass (`p < 0.001`, spending `+12.4k` more tokens than the early-stopping heuristic) and outperforms Best-of-N (40k Cap) by `+2.07 pp` Clean-Pass (`p < 0.001`), `-2.53 pp` regressions (`p < 0.001`), and `-13.6%` mean tokens (`26,711` vs. `30,902`, `p < 0.001`).
+- **Statistically significant offline gains over both baselines (`N = 1,500`):** Foresight Tree Search outperforms Strong Heuristic by `+2.80 pp` Clean-Pass (`p < 0.001`, spending `+12,448` more tokens than the early-stopping heuristic) and outperforms Best-of-N (40k cap) by `-13.6%` mean tokens (`-4,191` tokens; `26,711` vs. `30,902`, `p < 0.001`), `+2.07 pp` Clean-Pass (`p < 0.001`), and `-2.53 pp` regressions (`p < 0.001`).
 - **9.3% token savings over Depth-1 PRM at statistically tied pass/regression rates:** Foresight Tree Search matches Depth-1 PRM on Clean-Pass (`+0.20 pp`, `p = 0.684`) and regression rate (`+0.07 pp`, `p = 0.976`) while spending **`2,746` fewer mean tokens (`-9.3%`, `p < 0.001`)**.
-- **Conservative veto gate & trivial baseline context:** Veto precision is `98.95%` against a `95.03%` base step failure rate (`+3.92 pp` lift) with `8.81%` recall on failing steps. Because step labels inherit their parent episode's `resolved` outcome, a trivial 2-feature `LogisticRegression` on `step_frac + diff_lines_total` reaches `0.6722` LORO AUROC, and the 15-feature `HistGradientBoosting` PRM adds `+0.0248` AUROC (`0.6970`).
+- **Conservative veto gate & trivial baseline context:** Veto precision is `98.95%` against a `95.03%` base step failure rate (`+3.92 pp` lift) with `8.81%` recall on failing steps. Because step labels inherit their parent episode's `resolved` outcome, a trivial 3-feature `LogisticRegression` on `step_frac`, `source_diff_lines`, and `test_diff_ratio` reaches `0.6791` LORO AUROC (2-feature `step_frac`, `source_diff_lines` reaches `0.6761`), and the 15-feature `HistGradientBoosting` PRM adds `+0.0179` AUROC (`0.6970`).
 - **Monotonic data scaling:** LORO AUROC climbs steadily from `0.6619` (350 issues) → `0.6760` (750 issues) → `0.6970` (1,500 issues), and post-Platt ECE improves to `0.0040`.
-- **350-issue Colab T4 GPU ablation:** On the earlier 350-issue leak-free slice, the 5-model PyTorch MLP on raw 384-d `bge-small` embeddings scored `0.6197` (No Aux) / `0.6084` (With Aux) vs. `0.6939` for the CPU tabular ensemble. [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb) is updated to evaluate 3 compact Pre-Commit `bge-small` cosine scalars at 1,500 issues.
-- **Live Closed-Loop Pilot:** `scripts/run_closed_loop_eval.py` (with BM25/TF-IDF file retrieval and isolated per-repo Docker `pytest` setup) is ready to run on any host with Docker Desktop / GitHub Codespaces and an LLM API key.
+- **350-issue Colab T4 GPU ablation:** On the earlier 350-issue leakage-checked slice, the 5-model PyTorch MLP on raw 384-d `bge-small` embeddings scored `0.6197` (No Aux) / `0.6084` (With Aux) vs. `0.6939` for the CPU tabular ensemble. [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb) is updated to evaluate 3 compact Pre-Commit `bge-small` cosine scalars at 1,500 issues.
+
+---
+
+## 3. Running Closed-Loop Evaluation (Docker Desktop or GitHub Codespaces)
+
+Docker and LLM API keys are not present in the local build environment, so no closed-loop numbers are reported yet. `scripts/run_closed_loop_eval.py` (with BM25/TF-IDF file retrieval and isolated per-repo Docker `pytest` setup) can be checked and run on any host with Docker Desktop or GitHub Codespaces:
+
+- **Dry-run check (no Docker or API key required):**
+  ```bash
+  python scripts/run_closed_loop_eval.py --dry-run
+  ```
+- **Live multi-seed run (3+ seeds per issue, requires Docker + LLM API key):**
+  - Linux/macOS:
+    ```bash
+    export OPENAI_API_KEY=...
+    python scripts/run_closed_loop_eval.py --provider openai --num-issues 12 --seeds 42,43,44 --out artifacts/exp0b_closed_loop.json
+    ```
+  - PowerShell:
+    ```powershell
+    $env:OPENAI_API_KEY=...
+    python scripts/run_closed_loop_eval.py --provider openai --num-issues 12 --seeds 42,43,44 --out artifacts/exp0b_closed_loop.json
+    ```

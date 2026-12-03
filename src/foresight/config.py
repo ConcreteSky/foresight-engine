@@ -28,10 +28,10 @@ class ModelConfig:
 
 @dataclass(frozen=True)
 class GatingConfig:
-    """Pre-commit 3-way gate thresholds (tuned via LORO calibration)."""
+    """Pre-commit 3-way gate thresholds (single source of truth from v3.0 LORO calibration)."""
 
-    delta_veto: float = 0.08
-    sigma_fork: float = 0.12
+    delta_veto: float = 0.05048
+    sigma_fork: float = 0.01154
     max_fork_rate: float = 0.15
     max_forks_per_issue: int = 2
     c_fork: float = 2500.0  # Expected token cost per forked worktree probe

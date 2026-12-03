@@ -38,24 +38,51 @@ from foresight.agent_adapter import ExecutionOutcome, ForesightAgentWrapper, Pro
 from foresight.config import BacktrackConfig, GatingConfig  # noqa: E402
 from foresight.pure_prm import PurePythonPRMEnsemble  # noqa: E402
 
+_PROVIDER_ENV_MAP: dict[str, tuple[str, str]] = {
+    "openai": ("OPENAI_API_KEY", "gpt-4o-mini"),
+    "gemini": ("GEMINI_API_KEY", "gemini-2.0-flash"),
+    "groq": ("GROQ_API_KEY", "llama-3.3-70b-versatile"),
+    "openrouter": ("OPENROUTER_API_KEY", "openai/gpt-4o-mini"),
+}
+
 
 def _check_docker_available() -> bool:
     if shutil.which("docker") is None:
         return False
-    proc = subprocess.run(["docker", "info"], capture_output=True, text=True, check=False)
-    return proc.returncode == 0
+    try:
+        proc = subprocess.run(
+            ["docker", "info"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _resolve_llm_credentials(provider: str) -> tuple[str, str]:
-    env_map = {
-        "openai": ("OPENAI_API_KEY", "gpt-4o-mini"),
-        "gemini": ("GEMINI_API_KEY", "gemini-2.0-flash"),
-        "groq": ("GROQ_API_KEY", "llama-3.3-70b-versatile"),
-        "openrouter": ("OPENROUTER_API_KEY", "openai/gpt-4o-mini"),
-    }
-    env_var, default_model = env_map[provider]
+    env_var, default_model = _PROVIDER_ENV_MAP[provider]
     key = os.environ.get(env_var, "").strip()
     return key, default_model
+
+
+def _parse_seeds(raw_seeds: list[str] | str) -> list[int]:
+    tokens = [raw_seeds] if isinstance(raw_seeds, str) else list(raw_seeds)
+    seeds: list[int] = []
+    for tok in tokens:
+        for part in tok.split(","):
+            s = part.strip()
+            if not s:
+                continue
+            try:
+                seeds.append(int(s))
+            except ValueError as exc:
+                raise RuntimeError(f"Invalid seed value '{s}'; expected integers.") from exc
+    if not seeds:
+        raise RuntimeError("At least one integer seed is required via --seeds.")
+    return seeds
 
 
 def _propose_llm_edit(
@@ -66,6 +93,7 @@ def _propose_llm_edit(
     issue_text: str,
     feedback: str,
     repo_files_preview: str,
+    seed: int | None = None,
 ) -> tuple[str, float]:
     """Request one real unified diff from the configured LLM provider via stdlib urllib."""
     sys_msg = (
@@ -98,16 +126,17 @@ def _propose_llm_edit(
             "groq": "https://api.groq.com/openai/v1/chat/completions",
             "openrouter": "https://openrouter.ai/api/v1/chat/completions",
         }[provider]
-        body = json.dumps(
-            {
-                "model": model,
-                "temperature": 0.2,
-                "messages": [
-                    {"role": "system", "content": sys_msg},
-                    {"role": "user", "content": user_msg},
-                ],
-            }
-        ).encode("utf-8")
+        req_payload: dict[str, Any] = {
+            "model": model,
+            "temperature": 0.2,
+            "messages": [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": user_msg},
+            ],
+        }
+        if seed is not None and provider in {"openai", "groq"}:
+            req_payload["seed"] = seed
+        body = json.dumps(req_payload).encode("utf-8")
         req = urllib.request.Request(
             ep,
             data=body,
@@ -260,6 +289,57 @@ def _prepare_docker_image_for_repo(
     return tag, "pytest -q"
 
 
+def run_dry_run(
+    *,
+    provider: str,
+    model: str | None,
+    weights_path: Path,
+    seeds: list[int],
+) -> dict[str, Any]:
+    """Validate PRM weights, GatingConfig thresholds, Docker, and API key without running eval."""
+    if not weights_path.exists():
+        raise RuntimeError(f"PRM weights file not found: {weights_path}")
+    bundle = PurePythonPRMEnsemble.load_bundle(weights_path)
+    if "pre" not in bundle or "post" not in bundle:
+        raise RuntimeError(
+            f"PRM weights bundle at {weights_path} is missing required 'pre'/'post' models."
+        )
+
+    gating_cfg = GatingConfig()
+    docker_ok = _check_docker_available()
+    env_var, default_model = _PROVIDER_ENV_MAP[provider]
+    api_key, _ = _resolve_llm_credentials(provider)
+    api_key_ok = bool(api_key)
+
+    return {
+        "status": "dry_run_ok",
+        "weights_path": str(weights_path),
+        "weights_loaded": sorted(bundle.keys()),
+        "gating_config": {
+            "delta_veto": gating_cfg.delta_veto,
+            "sigma_fork": gating_cfg.sigma_fork,
+        },
+        "provider": provider,
+        "model": model or default_model,
+        "seeds": seeds,
+        "checks": {
+            "docker_available": docker_ok,
+            "docker_message": (
+                "Docker daemon is reachable."
+                if docker_ok
+                else "Docker daemon is NOT available (install/start Docker Desktop or use GitHub Codespaces)."
+            ),
+            "api_key_env": env_var,
+            "api_key_present": api_key_ok,
+            "api_key_message": (
+                f"{env_var} is set."
+                if api_key_ok
+                else f"{env_var} is NOT set (export {env_var} before running live closed-loop evaluation)."
+            ),
+        },
+    }
+
+
 def run_closed_loop_eval(
     *,
     num_issues: int,
@@ -271,6 +351,7 @@ def run_closed_loop_eval(
     max_steps: int,
     weights_path: Path,
     out_path: Path,
+    seeds: list[int] | None = None,
 ) -> dict[str, Any]:
     if not _check_docker_available():
         raise RuntimeError(
@@ -279,11 +360,13 @@ def run_closed_loop_eval(
         )
     api_key, default_model = _resolve_llm_credentials(provider)
     if not api_key:
+        env_var, _ = _PROVIDER_ENV_MAP[provider]
         raise RuntimeError(
-            f"Missing API key environment variable for provider '{provider}'. "
+            f"Missing API key environment variable '{env_var}' for provider '{provider}'. "
             "Export the API key before running closed-loop evaluation."
         )
     chosen_model = model or default_model
+    active_seeds = seeds or [42, 43, 44]
 
     from datasets import load_dataset
 
@@ -315,93 +398,98 @@ def run_closed_loop_eval(
                 use_swebench_images=use_swebench_images,
             )
 
-            # Evaluate both Unsteered and Foresight-Steered on identical clean copies
-            per_policy: dict[str, Any] = {}
-            for policy in ("unsteered", "foresight_steered"):
-                work_repo = Path(tmp_dir) / f"work_{policy}"
-                shutil.copytree(base_repo, work_repo)
-                wrapper = (
-                    ForesightAgentWrapper(
-                        work_repo,
-                        issue_text=problem,
-                        pre_model=bundle["pre"],
-                        post_model=bundle["post"],
-                        gating_cfg=GatingConfig(),
-                        backtrack_cfg=BacktrackConfig(),
-                        token_budget=token_budget,
-                    )
-                    if policy == "foresight_steered"
-                    else None
-                )
-                tokens_used = 0.0
-                vetoes = 0
-                backtracks = 0
-                passed = False
-                feedback = "Initial attempt."
-
-                for step_idx in range(1, max_steps + 1):
-                    if tokens_used >= token_budget:
-                        break
-                    tree_str, py_map = _rank_relevant_py_files(work_repo, problem, top_k=10)
-                    preview = (
-                        f"### REPO TREE:\n{tree_str}\n\n"
-                        + "\n".join(f"### {k}\n{v[:1000]}" for k, v in py_map.items())
-                    )
-                    diff_text, step_toks = _propose_llm_edit(
-                        provider=provider,
-                        api_key=api_key,
-                        model=chosen_model,
-                        issue_text=problem,
-                        feedback=feedback,
-                        repo_files_preview=preview,
-                    )
-                    tokens_used += step_toks
-                    updates = _apply_unified_diff_to_files(py_map, diff_text)
-                    if not updates:
-                        feedback = "Previous diff was empty or could not be parsed. Output valid unified diff."
-                        continue
-
-                    if wrapper is not None:
-                        edit = ProposedEdit(
-                            step_idx=step_idx,
-                            action_summary=f"LLM step {step_idx}",
-                            unified_diff=diff_text,
-                            file_updates=updates,
-                            tokens_spent=step_toks,
+            # Evaluate both Unsteered and Foresight-Steered on identical clean copies per seed
+            for seed in active_seeds:
+                per_policy: dict[str, Any] = {}
+                for policy in ("unsteered", "foresight_steered"):
+                    work_repo = Path(tmp_dir) / f"work_{policy}_seed_{seed}"
+                    shutil.copytree(base_repo, work_repo)
+                    wrapper = (
+                        ForesightAgentWrapper(
+                            work_repo,
+                            issue_text=problem,
+                            pre_model=bundle["pre"],
+                            post_model=bundle["post"],
+                            gating_cfg=GatingConfig(),
+                            backtrack_cfg=BacktrackConfig(),
+                            token_budget=token_budget,
                         )
-                        res = wrapper.step(
-                            edit, lambda d: _run_docker_pytest(d, eval_image, test_cmd)
-                        )
-                        if res.decision == "VETO":
-                            vetoes += 1
-                            feedback = res.feedback_message or "Edit vetoed by Foresight."
-                            continue
-                        if res.decision == "BACKTRACKED":
-                            backtracks += 1
-                            feedback = res.feedback_message or "Backtracked after regression."
-                            continue
-                        if res.execution and res.execution.exit_code == 0:
-                            passed = True
-                            break
-                        feedback = (res.execution.stderr if res.execution else "") or "Tests failed."
-                    else:
-                        for rel, content in updates.items():
-                            p = work_repo / rel
-                            p.parent.mkdir(parents=True, exist_ok=True)
-                            p.write_text(content, encoding="utf-8")
-                        out = _run_docker_pytest(work_repo, eval_image, test_cmd)
-                        if out.exit_code == 0:
-                            passed = True
-                            break
-                        feedback = out.stderr or "Tests failed."
+                        if policy == "foresight_steered"
+                        else None
+                    )
+                    tokens_used = 0.0
+                    vetoes = 0
+                    backtracks = 0
+                    passed = False
+                    feedback = "Initial attempt."
 
-                per_policy[policy] = {
-                    "passed": passed,
-                    "tokens_used": round(tokens_used, 1),
-                    "vetoes": vetoes,
-                    "backtracks": backtracks,
-                }
-            results.append({"instance_id": instance_id, "repo": repo, **per_policy})
+                    for step_idx in range(1, max_steps + 1):
+                        if tokens_used >= token_budget:
+                            break
+                        tree_str, py_map = _rank_relevant_py_files(work_repo, problem, top_k=10)
+                        preview = (
+                            f"### REPO TREE:\n{tree_str}\n\n"
+                            + "\n".join(f"### {k}\n{v[:1000]}" for k, v in py_map.items())
+                        )
+                        diff_text, step_toks = _propose_llm_edit(
+                            provider=provider,
+                            api_key=api_key,
+                            model=chosen_model,
+                            issue_text=problem,
+                            feedback=feedback,
+                            repo_files_preview=preview,
+                            seed=seed + step_idx,
+                        )
+                        tokens_used += step_toks
+                        updates = _apply_unified_diff_to_files(py_map, diff_text)
+                        if not updates:
+                            feedback = "Previous diff was empty or could not be parsed. Output valid unified diff."
+                            continue
+
+                        if wrapper is not None:
+                            edit = ProposedEdit(
+                                step_idx=step_idx,
+                                action_summary=f"LLM step {step_idx}",
+                                unified_diff=diff_text,
+                                file_updates=updates,
+                                tokens_spent=step_toks,
+                            )
+                            res = wrapper.step(
+                                edit, lambda d: _run_docker_pytest(d, eval_image, test_cmd)
+                            )
+                            if res.decision == "VETO":
+                                vetoes += 1
+                                feedback = res.feedback_message or "Edit vetoed by Foresight."
+                                continue
+                            if res.decision == "FORK_REQUIRED":
+                                feedback = res.feedback_message or "Fork required by Foresight."
+                                continue
+                            if res.decision == "BACKTRACKED":
+                                backtracks += 1
+                                feedback = res.feedback_message or "Backtracked after regression."
+                                continue
+                            if res.execution and res.execution.exit_code == 0:
+                                passed = True
+                                break
+                            feedback = (res.execution.stderr if res.execution else "") or "Tests failed."
+                        else:
+                            for rel, content in updates.items():
+                                p = work_repo / rel
+                                p.parent.mkdir(parents=True, exist_ok=True)
+                                p.write_text(content, encoding="utf-8")
+                            out = _run_docker_pytest(work_repo, eval_image, test_cmd)
+                            if out.exit_code == 0:
+                                passed = True
+                                break
+                            feedback = out.stderr or "Tests failed."
+
+                    per_policy[policy] = {
+                        "passed": passed,
+                        "tokens_used": round(tokens_used, 1),
+                        "vetoes": vetoes,
+                        "backtracks": backtracks,
+                    }
+                results.append({"instance_id": instance_id, "repo": repo, "seed": seed, **per_policy})
 
     payload = {
         "status": "completed_docker_closed_loop",
@@ -409,7 +497,9 @@ def run_closed_loop_eval(
         "model": chosen_model,
         "docker_image": docker_image,
         "token_budget": token_budget,
-        "num_issues": len(results),
+        "seeds": active_seeds,
+        "num_issues": len(issues),
+        "num_trials": len(results),
         "unsteered_pass_rate": round(
             sum(1 for r in results if r["unsteered"]["passed"]) / max(1, len(results)), 4
         ),
@@ -436,11 +526,33 @@ def main() -> int:
     )
     parser.add_argument("--token-budget", type=float, default=40000.0)
     parser.add_argument("--max-steps", type=int, default=10)
+    parser.add_argument(
+        "--seeds",
+        nargs="+",
+        default=["42,43,44"],
+        help="Comma- or space-separated random seeds per issue (default: 42,43,44).",
+    )
     parser.add_argument("--weights", default="artifacts/prm_weights.json")
     parser.add_argument("--out", default="artifacts/exp0b_closed_loop.json")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate PRM weights, GatingConfig thresholds, Docker, and API key without running eval.",
+    )
     args = parser.parse_args()
 
     try:
+        seeds = _parse_seeds(args.seeds)
+        if args.dry_run:
+            report = run_dry_run(
+                provider=args.provider,
+                model=args.model,
+                weights_path=Path(args.weights),
+                seeds=seeds,
+            )
+            print(json.dumps(report, indent=2))
+            return 0
+
         payload = run_closed_loop_eval(
             num_issues=args.num_issues,
             provider=args.provider,
@@ -451,6 +563,7 @@ def main() -> int:
             max_steps=args.max_steps,
             weights_path=Path(args.weights),
             out_path=Path(args.out),
+            seeds=seeds,
         )
     except RuntimeError as exc:
         print(f"Blocked: {exc}", file=sys.stderr)

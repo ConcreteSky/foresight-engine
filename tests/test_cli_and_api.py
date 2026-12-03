@@ -44,6 +44,104 @@ def test_cli_eval_step_json(tmp_path: Path, capsys) -> None:
     assert out["test_diff_lines"] == 0
 
 
+def test_cli_eval_step_applies_diff_and_uses_real_features(tmp_path: Path, capsys) -> None:
+    """Verify eval-step patches files before AST/ruff, computes real cosine & step_frac, and loads .json PRM."""
+    from foresight.cli import build_parser
+    from foresight.config import GatingConfig
+    from foresight.features import MAX_STEP_BUDGET
+
+    # 1. Verify parser defaults align with GatingConfig and explicit prior defaults
+    args = build_parser().parse_args(["eval-step", "--diff", "dummy.diff"])
+    gcfg = GatingConfig()
+    assert args.delta_veto == gcfg.delta_veto
+    assert args.sigma_fork == gcfg.sigma_fork
+    assert args.step_idx == 1
+    assert args.step_frac is None
+    assert args.tokens_rem_frac == 0.75
+    assert args.prev_test_pass_rate == 0.0
+    assert args.prev_tests_ran == 0
+    assert args.prev_v_post == 0.45
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "pricing.py").write_text(
+        "def compute_discount(price, rate):\n    return price * (1.0 - rate)\n",
+        encoding="utf-8",
+    )
+
+    # 2. A diff introducing a SyntaxError into a clean file on disk MUST set ast_parse_ok == 0
+    bad_diff = tmp_path / "bad.diff"
+    bad_diff.write_text(
+        "diff --git a/pricing.py b/pricing.py\n"
+        "--- a/pricing.py\n"
+        "+++ b/pricing.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        "-def compute_discount(price, rate):\n"
+        "+def compute_discount(price, rate:\n"
+        "     return price * (1.0 - rate)\n",
+        encoding="utf-8",
+    )
+    rc = cli_main(["eval-step", "--diff", str(bad_diff), "--repo-dir", str(repo), "--json"])
+    assert rc == 0
+    out_bad = json.loads(capsys.readouterr().out)
+    assert out_bad["ast_parse_ok"] == 0
+    assert out_bad["ruff_new_errors"] >= 1
+
+    # 3. Valid diff + new test file + --issue-text + --step-idx + .json PRM bundle
+    good_diff = tmp_path / "good.diff"
+    good_diff.write_text(
+        "diff --git a/pricing.py b/pricing.py\n"
+        "--- a/pricing.py\n"
+        "+++ b/pricing.py\n"
+        "@@ -1,2 +1,4 @@\n"
+        " def compute_discount(price, rate):\n"
+        "+    if rate < 0:\n"
+        "+        raise ValueError('negative rate')\n"
+        "     return price * (1.0 - rate)\n"
+        "diff --git a/tests/test_pricing.py b/tests/test_pricing.py\n"
+        "--- /dev/null\n"
+        "+++ b/tests/test_pricing.py\n"
+        "@@ -0,0 +1,3 @@\n"
+        "+from pricing import compute_discount\n"
+        "+def test_negative_rate():\n"
+        "+    assert compute_discount(10, 0.5) == 5.0\n",
+        encoding="utf-8",
+    )
+    weights_json = Path(__file__).resolve().parents[1] / "artifacts" / "prm_weights.json"
+    cmd_base = [
+        "eval-step",
+        "--diff",
+        str(good_diff),
+        "--repo-dir",
+        str(repo),
+        "--step-idx",
+        "6",
+        "--json",
+    ]
+    if weights_json.exists():
+        cmd_base.extend(["--model", str(weights_json)])
+
+    # Empty issue text -> cosine == 0.0 (not hardcoded 0.25)
+    rc_empty = cli_main(cmd_base)
+    assert rc_empty == 0
+    out_empty = json.loads(capsys.readouterr().out)
+    assert out_empty["ast_parse_ok"] == 1
+    assert out_empty["cyclomatic_delta"] >= 1
+    assert out_empty["test_diff_lines"] == 3
+    assert out_empty["issue_symbol_cosine"] == 0.0
+    assert out_empty["step_frac"] == round(6 / float(MAX_STEP_BUDGET), 4)
+
+    # Matching issue text -> cosine > 0.0
+    rc_match = cli_main(
+        cmd_base + ["--issue-text", "Handle negative rate in compute_discount"]
+    )
+    assert rc_match == 0
+    out_match = json.loads(capsys.readouterr().out)
+    assert out_match["decision"] in {"COMMIT", "VETO", "FORK"}
+    assert out_match["issue_symbol_cosine"] > 0.0
+    assert out_match["issue_symbol_cosine"] != 0.25
+
+
 def test_api_endpoints_and_privacy_contract(tmp_path: Path, monkeypatch) -> None:
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir()

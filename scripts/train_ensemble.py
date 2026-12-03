@@ -23,7 +23,54 @@ if str(_ROOT / "src") not in sys.path:
 from foresight.calibration import run_loro_calibration  # noqa: E402
 from foresight.config import GatingConfig, ModelConfig  # noqa: E402
 from foresight.model import NeuralPRMEnsemble, TabularPRMEnsemble  # noqa: E402
+from foresight.schema import build_loro_folds  # noqa: E402
 from foresight.store import TrajectoryStore  # noqa: E402
+
+
+def evaluate_trivial_logistic_baseline(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Evaluate 3-feature and 2-feature LogisticRegression baselines under 10-fold LORO."""
+    import numpy as np
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    folds = build_loro_folds([str(r["repo"]) for r in records], max_folds=10)
+    y = np.asarray([int(r["y_unverified_failure"]) for r in records], dtype=np.int32)
+
+    rows3: list[list[float]] = []
+    for r in records:
+        step_frac = float(r.get("step_frac", 0.0))
+        src_lines = float(r.get("source_diff_lines", 0.0))
+        test_lines = float(r.get("test_diff_lines", 0.0))
+        test_diff_ratio = test_lines / max(1.0, src_lines + test_lines)
+        rows3.append([step_frac, src_lines, test_diff_ratio])
+
+    x_three = np.asarray(rows3, dtype=np.float64)
+    x_two = x_three[:, :2]
+
+    def _loro_auroc(x_mat: np.ndarray) -> float:
+        oof_probs = np.zeros(len(records), dtype=np.float64)
+        for _, train_idx, val_idx in folds:
+            y_train = y[train_idx]
+            if len(np.unique(y_train)) < 2:
+                oof_probs[val_idx] = float(np.mean(y_train)) if len(y_train) else 0.5
+                continue
+            clf = make_pipeline(
+                StandardScaler(),
+                LogisticRegression(max_iter=500, random_state=42),
+            )
+            clf.fit(x_mat[train_idx], y_train)
+            oof_probs[val_idx] = clf.predict_proba(x_mat[val_idx])[:, 1]
+        if len(np.unique(y)) < 2:
+            return 0.5
+        return round(float(roc_auc_score(y, oof_probs)), 4)
+
+    return {
+        "three_feature_auroc": _loro_auroc(x_three),
+        "two_feature_auroc": _loro_auroc(x_two),
+        "features": ["step_frac", "source_diff_lines", "test_diff_ratio"],
+    }
 
 
 def train_and_calibrate(
@@ -105,6 +152,8 @@ def train_and_calibrate(
                 "note": "Run notebooks/train_colab.ipynb on Colab Pro (cloud_gpu) for 5-model PyTorch ensemble.",
             }
 
+    trivial_logistic_baseline = evaluate_trivial_logistic_baseline(records)
+
     report = {
         "data_tier": "local_smoke" if smoke_test else "local_cpu_baseline",
         "compute_env": "local_cpu",
@@ -124,6 +173,7 @@ def train_and_calibrate(
             "fork_rate": tab_cal.fork_rate,
             "risk_coverage_curve": tab_cal.risk_coverage_curve,
         },
+        "trivial_logistic_baseline": trivial_logistic_baseline,
         "neural_ensemble": neural_metrics,
     }
     (out_dir / "training_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

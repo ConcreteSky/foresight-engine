@@ -11,14 +11,175 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from foresight.ast_graph import ASTCallGraph
 from foresight.config import BacktrackConfig, BenchmarkConfig, GatingConfig, ModelConfig
-from foresight.features import split_source_and_test_diff
+from foresight.features import (
+    MAX_STEP_BUDGET,
+    compute_issue_symbol_cosine,
+    run_ruff_error_count,
+    split_source_and_test_diff,
+)
 from foresight.tree_search import evaluate_pre_commit_gate
+
+_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def _parse_unified_diff_sections(unified_diff: str) -> list[dict[str, Any]]:
+    """Parse a unified diff into per-file sections with structured hunks."""
+    sections: list[dict[str, Any]] = []
+    cur_sec: dict[str, Any] | None = None
+    cur_hunk: dict[str, Any] | None = None
+
+    for line in unified_diff.splitlines():
+        if line.startswith("diff --git "):
+            cur_sec = {"file": None, "old_file": None, "deleted": False, "hunks": []}
+            sections.append(cur_sec)
+            cur_hunk = None
+            continue
+        if line.startswith("--- "):
+            if cur_sec is None:
+                cur_sec = {"file": None, "old_file": None, "deleted": False, "hunks": []}
+                sections.append(cur_sec)
+            raw_old = line[4:].strip()
+            if raw_old.startswith("a/"):
+                raw_old = raw_old[2:]
+            if raw_old != "/dev/null":
+                cur_sec["old_file"] = raw_old.replace("\\", "/").lstrip("./")
+            continue
+        if line.startswith("+++ "):
+            if cur_sec is None:
+                cur_sec = {"file": None, "old_file": None, "deleted": False, "hunks": []}
+                sections.append(cur_sec)
+            raw_path = line[4:].strip()
+            if raw_path.startswith("b/"):
+                raw_path = raw_path[2:]
+            if raw_path == "/dev/null":
+                cur_sec["deleted"] = True
+                cur_sec["file"] = cur_sec["old_file"]
+            else:
+                cur_sec["file"] = raw_path.replace("\\", "/").lstrip("./")
+            cur_hunk = None
+            continue
+        m_hunk = _HUNK_HEADER_RE.match(line)
+        if m_hunk:
+            if cur_sec is None:
+                continue
+            cur_hunk = {
+                "old_start": int(m_hunk.group(1)),
+                "old_count": int(m_hunk.group(2)) if m_hunk.group(2) is not None else 1,
+                "new_start": int(m_hunk.group(3)),
+                "new_count": int(m_hunk.group(4)) if m_hunk.group(4) is not None else 1,
+                "lines": [],
+            }
+            cur_sec["hunks"].append(cur_hunk)
+            continue
+        if cur_hunk is not None and line.startswith((" ", "+", "-", "\\")):
+            if not line.startswith("\\"):
+                cur_hunk["lines"].append(line)
+        elif cur_sec is not None and cur_hunk is None and line.startswith(("+", "-")):
+            cur_hunk = {
+                "old_start": 1,
+                "old_count": 0,
+                "new_start": 1,
+                "new_count": 0,
+                "lines": [line],
+            }
+            cur_sec["hunks"].append(cur_hunk)
+    return [s for s in sections if s["file"]]
+
+
+def _apply_unified_diff_to_files(
+    base_files: Mapping[str, str], unified_diff: str
+) -> dict[str, str | None]:
+    """Hunk-aware pure-Python unified diff applier returning patched file contents."""
+    if not unified_diff.strip():
+        return {}
+
+    sections = _parse_unified_diff_sections(unified_diff)
+    patched: dict[str, str | None] = {}
+
+    for sec in sections:
+        rel = str(sec["file"])
+        if sec.get("deleted"):
+            patched[rel] = None
+            continue
+        hunks = sec["hunks"]
+        if not hunks:
+            continue
+
+        base = patched[rel] if rel in patched and patched[rel] is not None else base_files.get(rel, "")
+        lines = base.splitlines()
+        offset = 0
+        for h in hunks:
+            old_block = [hl[1:] for hl in h["lines"] if hl.startswith((" ", "-"))]
+            new_block = [hl[1:] for hl in h["lines"] if hl.startswith((" ", "+"))]
+
+            if not old_block:
+                insert_at = max(
+                    0, min(len(lines), (h["old_start"] - 1 if h["old_start"] > 0 else 0) + offset)
+                )
+                lines[insert_at:insert_at] = new_block
+                offset += len(new_block)
+                continue
+
+            expected = max(0, (h["old_start"] - 1) + offset)
+            match_idx: int | None = None
+
+            search_offsets = [0]
+            for d in range(1, 6):
+                search_offsets.extend([d, -d])
+            for d in search_offsets:
+                cand = expected + d
+                if 0 <= cand <= len(lines) - len(old_block):
+                    if lines[cand : cand + len(old_block)] == old_block:
+                        match_idx = cand
+                        break
+
+            if match_idx is None:
+                for cand in range(0, len(lines) - len(old_block) + 1):
+                    if lines[cand : cand + len(old_block)] == old_block:
+                        match_idx = cand
+                        break
+
+            if match_idx is not None:
+                lines[match_idx : match_idx + len(old_block)] = new_block
+                offset += len(new_block) - len(old_block)
+            else:
+                insert_at = max(0, min(len(lines), expected))
+                added_only = [hl[1:] for hl in h["lines"] if hl.startswith("+")]
+                lines[insert_at:insert_at] = added_only
+                offset += len(added_only)
+
+        patched[rel] = "\n".join(lines) + ("\n" if lines else "")
+
+    return patched
+
+
+def _compute_ruff_errors(
+    modified_sources: Mapping[str, str | None], syntax_error_count: int
+) -> int:
+    """Run ruff on patched Python sources in a temp dir, falling back to AST syntax errors."""
+    py_updates = {k: v for k, v in modified_sources.items() if k.endswith(".py") and v is not None}
+    if not py_updates:
+        return 0
+    if shutil.which("ruff") is None:
+        return syntax_error_count
+    with tempfile.TemporaryDirectory(prefix="foresight_cli_ruff_") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        paths: list[Path] = []
+        for rel, code in py_updates.items():
+            p = tmp_root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(code or "", encoding="utf-8")
+            paths.append(p)
+        return max(syntax_error_count, run_ruff_error_count(paths, cwd=tmp_root))
 
 
 def _cmd_eval_step(args: argparse.Namespace) -> int:
@@ -34,25 +195,46 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
     repo_dir = Path(args.repo_dir).resolve()
     graph = ASTCallGraph.from_directory(repo_dir)
 
-    modified_sources: dict[str, str | None] = {}
-    for rel in diff_metrics.source_files:
+    touched_files = sorted(set(diff_metrics.source_files) | set(diff_metrics.test_files))
+    base_files: dict[str, str] = {}
+    for rel in touched_files:
         fpath = repo_dir / rel
         if fpath.exists():
-            modified_sources[rel] = fpath.read_text(encoding="utf-8", errors="ignore")
+            base_files[rel] = fpath.read_text(encoding="utf-8", errors="ignore")
+        else:
+            base_files[rel] = ""
 
+    modified_sources = _apply_unified_diff_to_files(base_files, unified_diff)
     blast = graph.update_files(modified_sources)
 
-    # Load trained model if provided, otherwise derive conservative static risk score
-    if args.model and Path(args.model).exists():
-        from foresight.model import TabularPRMEnsemble
+    step_frac = (
+        float(args.step_frac)
+        if args.step_frac is not None
+        else round(min(1.0, max(0, int(args.step_idx)) / float(MAX_STEP_BUDGET)), 4)
+    )
+    ruff_new_errors = _compute_ruff_errors(modified_sources, blast.syntax_error_count)
+    issue_cos = compute_issue_symbol_cosine(
+        args.issue_text, unified_diff, blast.touched_symbols
+    )
 
-        model = TabularPRMEnsemble.load(Path(args.model))
+    # Load trained model (.json PurePythonPRMEnsemble bundle or .pkl TabularPRMEnsemble)
+    model_path = Path(args.model) if args.model else None
+    if model_path and model_path.exists():
+        if model_path.suffix.lower() == ".json":
+            from foresight.pure_prm import PurePythonPRMEnsemble
+
+            model: Any = PurePythonPRMEnsemble.load_bundle(model_path)["pre"]
+        else:
+            from foresight.model import TabularPRMEnsemble
+
+            model = TabularPRMEnsemble.load(model_path)
+
         rec = {
-            "step_frac": args.step_frac,
+            "step_frac": step_frac,
             "tokens_rem_frac": args.tokens_rem_frac,
             "prev_exit_code": args.prev_exit_code,
             "prev_test_pass_rate": args.prev_test_pass_rate,
-            "prev_tests_ran": 1 if args.prev_test_pass_rate > 0 else 0,
+            "prev_tests_ran": 1 if args.prev_tests_ran else 0,
             "prog_score": args.prog_score,
             "thrash_ratio_prev": args.thrash_ratio_prev,
             "source_diff_lines": diff_metrics.source_diff_lines,
@@ -60,9 +242,9 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
             "ast_parse_ok": blast.ast_parse_ok,
             "call_graph_fan_in": blast.call_graph_fan_in,
             "cyclomatic_delta": blast.cyclomatic_delta,
-            "ruff_new_errors": 0,
+            "ruff_new_errors": ruff_new_errors,
             "unrelated_file_scatter": diff_metrics.unrelated_file_scatter,
-            "issue_symbol_cosine": 0.25,
+            "issue_symbol_cosine": issue_cos,
         }
         pred = model.predict_one(rec)
         v_pre = pred.value
@@ -98,12 +280,16 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
         "p_pass": p_pass,
         "p_reg": p_reg,
         "v_pre": v_pre,
+        "step_frac": step_frac,
         "ast_parse_ok": blast.ast_parse_ok,
         "call_graph_fan_in": blast.call_graph_fan_in,
         "cyclomatic_delta": blast.cyclomatic_delta,
+        "ruff_new_errors": ruff_new_errors,
         "source_diff_lines": diff_metrics.source_diff_lines,
         "test_diff_lines": diff_metrics.test_diff_lines,
         "unrelated_file_scatter": diff_metrics.unrelated_file_scatter,
+        "issue_symbol_cosine": issue_cos,
+        "touched_symbols": list(blast.touched_symbols),
     }
     if args.json:
         print(json.dumps(payload, indent=2))
@@ -190,18 +376,76 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    default_gating = GatingConfig()
+
     p_eval = sub.add_parser("eval-step", help="Evaluate a proposed diff with AST + PRM gate.")
     p_eval.add_argument("--diff", required=True, help="Path to unified diff file.")
     p_eval.add_argument("--repo-dir", default=".", help="Repository checkout directory.")
-    p_eval.add_argument("--model", default="", help="Optional path to pickled TabularPRMEnsemble.")
-    p_eval.add_argument("--prev-v-post", type=float, default=0.35)
+    p_eval.add_argument(
+        "--model",
+        default="",
+        help="Optional path to PRM weights (.json PurePythonPRMEnsemble bundle or .pkl TabularPRMEnsemble).",
+    )
+    p_eval.add_argument(
+        "--issue-text",
+        default="",
+        help="Issue description text used to compute issue_symbol_cosine (default: '').",
+    )
+    p_eval.add_argument(
+        "--step-idx",
+        type=int,
+        default=1,
+        help="1-based agent step index used with MAX_STEP_BUDGET to compute step_frac (default: 1).",
+    )
+    p_eval.add_argument(
+        "--step-frac",
+        type=float,
+        default=None,
+        help="Optional explicit step_frac override; defaults to min(1.0, step_idx / MAX_STEP_BUDGET).",
+    )
+    p_eval.add_argument(
+        "--tokens-rem-frac",
+        type=float,
+        default=0.75,
+        help="Fraction of token budget remaining (default: 0.75).",
+    )
+    p_eval.add_argument(
+        "--prev-exit-code",
+        type=int,
+        default=0,
+        help="Exit code of previous command/test run (default: 0).",
+    )
+    p_eval.add_argument(
+        "--prev-test-pass-rate",
+        type=float,
+        default=0.0,
+        help="Previous step test pass rate in [0, 1] (default: 0.0).",
+    )
+    p_eval.add_argument(
+        "--prev-tests-ran",
+        type=int,
+        default=0,
+        help="Whether tests ran in the previous step: 0 or 1 (default: 0).",
+    )
+    p_eval.add_argument(
+        "--prev-v-post",
+        type=float,
+        default=0.45,
+        help="Previous post-execution scalar value V_post(s_{t-1}) (default: 0.45).",
+    )
     p_eval.add_argument("--budget-rem", type=float, default=30000.0)
-    p_eval.add_argument("--delta-veto", type=float, default=0.08)
-    p_eval.add_argument("--sigma-fork", type=float, default=0.12)
-    p_eval.add_argument("--step-frac", type=float, default=0.3)
-    p_eval.add_argument("--tokens-rem-frac", type=float, default=0.7)
-    p_eval.add_argument("--prev-exit-code", type=int, default=0)
-    p_eval.add_argument("--prev-test-pass-rate", type=float, default=0.5)
+    p_eval.add_argument(
+        "--delta-veto",
+        type=float,
+        default=default_gating.delta_veto,
+        help="Pre-commit veto advantage threshold (default: GatingConfig().delta_veto).",
+    )
+    p_eval.add_argument(
+        "--sigma-fork",
+        type=float,
+        default=default_gating.sigma_fork,
+        help="Pre-commit fork uncertainty threshold (default: GatingConfig().sigma_fork).",
+    )
     p_eval.add_argument("--prog-score", type=float, default=1.0)
     p_eval.add_argument("--thrash-ratio-prev", type=float, default=0.0)
     p_eval.add_argument("--json", action="store_true", help="Emit JSON output.")

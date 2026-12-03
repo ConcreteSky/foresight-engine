@@ -194,7 +194,19 @@ export default function App() {
       )}
 
       <main className="app-main">
-        {tab === "live" && <LiveSandbox trajectories={trajectories} />}
+        {tab === "live" && (
+          <LiveSandbox
+            trajectories={trajectories}
+            calibratedThresholds={
+              benchmarks?.loro_calibration
+                ? {
+                    delta_veto: benchmarks.loro_calibration.delta_veto,
+                    sigma_fork: benchmarks.loro_calibration.sigma_fork,
+                  }
+                : null
+            }
+          />
+        )}
 
         {tab === "replays" && (
           <div>

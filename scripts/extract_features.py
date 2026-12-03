@@ -54,13 +54,26 @@ _HEREDOC_PY_RE = re.compile(
     r"cat\s+<<\s*['\"]?(\w+)['\"]?\s*>\s*([A-Za-z0-9_./-]+\.py)\s*\n(.*?)\n\1",
     re.DOTALL,
 )
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_FILE_VIEWER_RE = re.compile(r"^\s*\[File:", re.MULTILINE)
 _EXIT_CODE_RE = re.compile(r"exit(?:ed with| code| status)[:\s]+(\d+)", re.IGNORECASE)
 _PYTEST_PASS_RE = re.compile(r"(\d+)\s+passed", re.IGNORECASE)
 _PYTEST_FAIL_RE = re.compile(r"(\d+)\s+(?:failed|error|errors)", re.IGNORECASE)
+_REFRAME_RE = re.compile(
+    r"Ran\s+(\d+)/(\d+)\s+test\s+case\(s\)\s+from\s+\d+\s+check\(s\)\s*"
+    r"\((\d+)\s+failure\(s\)(?:,\s*(\d+)\s+skipped)?(?:,\s*(\d+)\s+aborted)?\)",
+    re.IGNORECASE,
+)
 _UNITTEST_RAN_RE = re.compile(r"Ran\s+(\d+)\s+tests?\s+in", re.IGNORECASE)
 _UNITTEST_FAIL_RE = re.compile(r"failures=(\d+)", re.IGNORECASE)
 _UNITTEST_ERR_RE = re.compile(r"errors=(\d+)", re.IGNORECASE)
-_TEST_CMD_RE = re.compile(r"\b(pytest|py\.test|unittest|nose2|tox|manage\.py\s+test)\b", re.IGNORECASE)
+_TEST_CMD_RE = re.compile(r"\b(pytest|py\.test|unittest|nose2|nosetests|tox|manage\.py\s+test)\b", re.IGNORECASE)
+_PY_TEST_SCRIPT_RE = re.compile(
+    r"\bpython[23]?(?:\.\d+)?\s+(?:-m\s+\S*test\S*|\S*(?:test|repro)\S*\.py)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_PASS_RE = re.compile(r"\b(?:all\s+)?tests?\s+passed\b", re.IGNORECASE)
+_PYTEST_E_ASSERT_RE = re.compile(r"^E\s+AssertionError\b", re.MULTILINE)
 _CODE_BLOCK_RE = re.compile(r"```(?:python|py)?\n(.*?)```", re.DOTALL)
 
 
@@ -144,51 +157,86 @@ def _extract_step_python_edits(
 
 
 def _parse_obs_telemetry(action: str, obs: str) -> tuple[int, int, int, str, int]:
-    """Multi-runner test telemetry parser (pytest, unittest, nose2, and exit_code==0 test cmds).
+    """Multi-runner test telemetry parser (pytest, ReFrame, unittest, nose2/nosetests, and python test scripts).
 
     Returns ``(exit_code, passed, failed, stderr_text, tests_ran)``.
     """
+    clean_obs = _ANSI_ESCAPE_RE.sub("", obs)
+    is_file_viewer = bool(_FILE_VIEWER_RE.search(clean_obs))
+
     exit_code = 0
-    m_exit = _EXIT_CODE_RE.search(obs)
+    m_exit = _EXIT_CODE_RE.search(clean_obs)
     if m_exit:
         exit_code = int(m_exit.group(1))
-    elif "Traceback (most recent call last)" in obs or "SyntaxError" in obs or "FAILED" in obs:
+    elif (
+        "Traceback (most recent call last)" in clean_obs
+        or "SyntaxError" in clean_obs
+        or "FAILED" in clean_obs
+    ):
         exit_code = 1
 
     tests_ran = 0
     passed = 0
     failed = 0
 
-    # 1. pytest / nose2 style: "N passed", "N failed" / "N errors"
-    m_pass = _PYTEST_PASS_RE.search(obs)
-    m_fail = _PYTEST_FAIL_RE.search(obs)
-    if m_pass or m_fail:
-        tests_ran = 1
-        passed = int(m_pass.group(1)) if m_pass else 0
-        failed = int(m_fail.group(1)) if m_fail else 0
-    else:
-        # 2. unittest style: "Ran N tests in ..." + "OK" or "FAILED (failures=X, errors=Y)"
-        m_ran = _UNITTEST_RAN_RE.search(obs)
-        if m_ran:
+    if not is_file_viewer:
+        # 1. ReFrame style: "[ PASSED ] Ran 2/2 test case(s) from 2 check(s) (0 failure(s), 0 skipped, 0 aborted)"
+        m_rf = _REFRAME_RE.search(clean_obs)
+        if m_rf:
             tests_ran = 1
-            total = int(m_ran.group(1))
-            if re.search(r"\bOK\b", obs) and "FAILED" not in obs:
-                passed = total
-                failed = 0
+            ran_cnt = int(m_rf.group(1))
+            failures = int(m_rf.group(3))
+            aborted = int(m_rf.group(5) or 0)
+            failed = failures + aborted
+            passed = max(0, ran_cnt - failed)
+        else:
+            # 2. pytest / nose2 style: "N passed", "N failed" / "N errors"
+            m_pass = _PYTEST_PASS_RE.search(clean_obs)
+            m_fail = _PYTEST_FAIL_RE.search(clean_obs)
+            if m_pass or m_fail:
+                tests_ran = 1
+                passed = int(m_pass.group(1)) if m_pass else 0
+                failed = int(m_fail.group(1)) if m_fail else 0
             else:
-                f_cnt = int(m_f.group(1)) if (m_f := _UNITTEST_FAIL_RE.search(obs)) else 0
-                e_cnt = int(m_e.group(1)) if (m_e := _UNITTEST_ERR_RE.search(obs)) else 0
-                failed = max(1, f_cnt + e_cnt) if "FAILED" in obs else (f_cnt + e_cnt)
-                passed = max(0, total - failed)
-        elif _TEST_CMD_RE.search(action):
-            # 3. Explicit test command executed without standard summary line
-            tests_ran = 1
-            if exit_code == 0 and "FAIL" not in obs and "Error" not in obs:
-                passed = 1
-                failed = 0
-            else:
-                passed = 0
-                failed = 1
+                # 3. unittest / nosetests style: "Ran N tests in ..." + "OK" or "FAILED (failures=X, errors=Y)"
+                m_ran = _UNITTEST_RAN_RE.search(clean_obs)
+                if m_ran:
+                    tests_ran = 1
+                    total = int(m_ran.group(1))
+                    if re.search(r"\bOK\b", clean_obs) and "FAILED" not in clean_obs:
+                        passed = total
+                        failed = 0
+                    else:
+                        f_cnt = int(m_f.group(1)) if (m_f := _UNITTEST_FAIL_RE.search(clean_obs)) else 0
+                        e_cnt = int(m_e.group(1)) if (m_e := _UNITTEST_ERR_RE.search(clean_obs)) else 0
+                        failed = max(1, f_cnt + e_cnt) if "FAILED" in clean_obs else (f_cnt + e_cnt)
+                        passed = max(0, total - failed)
+                elif _PYTEST_E_ASSERT_RE.search(clean_obs) or (
+                    "AssertionError" in clean_obs
+                    and (_PY_TEST_SCRIPT_RE.search(action) or _TEST_CMD_RE.search(action))
+                ):
+                    # 4. Standalone python test/repro AssertionError or truncated pytest E AssertionError
+                    tests_ran = 1
+                    passed = 0
+                    failed = 1
+                    if exit_code == 0:
+                        exit_code = 1
+                elif _EXPLICIT_PASS_RE.search(clean_obs) and (
+                    exit_code == 0 or "Script completed successfully" in clean_obs
+                ):
+                    # 5. Standalone python test/repro explicit pass output
+                    tests_ran = 1
+                    passed = 1
+                    failed = 0
+                elif _TEST_CMD_RE.search(action):
+                    # 6. Explicit test command executed without standard summary line
+                    tests_ran = 1
+                    if exit_code == 0 and "FAIL" not in clean_obs and "Error" not in clean_obs:
+                        passed = 1
+                        failed = 0
+                    else:
+                        passed = 0
+                        failed = 1
 
     stderr_text = obs if (exit_code != 0 or failed > 0) else ""
     return exit_code, passed, failed, stderr_text, tests_ran

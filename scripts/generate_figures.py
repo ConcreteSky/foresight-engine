@@ -65,6 +65,7 @@ def plot_fig1_loro_and_calibration(bench: dict[str, Any], out_dir: Path) -> None
     cal = bench["loro_calibration"]
     per_fold = cal["per_repo_auroc"]
     curve = cal["risk_coverage_curve"]
+    num_repos = bench.get("dataset_stats", {}).get("num_repos", 725)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4))
 
@@ -87,7 +88,7 @@ def plot_fig1_loro_and_calibration(bench: dict[str, Any], out_dir: Path) -> None
     ax1.invert_yaxis()
     ax1.set_xlim(0.35, 0.92)
     ax1.set_xlabel("Cross-Repo AUROC (Pre-Commit M_pre)")
-    ax1.set_title("A. 10-Fold Repo-Disjoint LORO AUROC (94 Repos)")
+    ax1.set_title(f"A. 10-Fold Repo-Disjoint LORO AUROC ({num_repos} Repos)")
     ax1.grid(axis="x", alpha=0.7)
     ax1.legend(loc="lower right", fontsize=8.5)
 
@@ -114,8 +115,9 @@ def plot_fig1_loro_and_calibration(bench: dict[str, Any], out_dir: Path) -> None
 
 def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> None:
     four = bench["four_way_benchmark"]
+    num_issues = bench.get("dataset_stats", {}).get("num_issues", 1500)
     order = ["strong_heuristic", "matched_token_best_of_n", "depth1_prm", "foresight_tree_search"]
-    names = ["Strong\nHeuristic", "Matched-Token\nBest-of-N", "Depth-1\nPRM", "Foresight Tree\nSearch (Full)"]
+    names = ["Strong\nHeuristic", "Best-of-N\n(40k cap)", "Depth-1\nPRM", "Foresight Tree\nSearch (Full)"]
     reg_rates = [four[k]["regression_rate"] * 100.0 for k in order]
     clean_rates = [four[k]["clean_pass_rate"] * 100.0 for k in order]
     steps = [four[k]["mean_steps"] for k in order]
@@ -129,22 +131,23 @@ def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> N
     b2 = ax1.bar(x + w / 2, clean_rates, width=w, color=EMERALD, alpha=0.90, label="Clean-Pass Rate (%) ↑")
     for bar in list(b1) + list(b2):
         h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 1.0, f"{h:.1f}%", ha="center", va="bottom", fontsize=8)
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + 0.3, f"{h:.1f}%", ha="center", va="bottom", fontsize=8)
     ax1.set_xticks(x)
     ax1.set_xticklabels(names, fontsize=8.8)
-    ax1.set_ylim(0, max(reg_rates) + 12)
+    ax1.set_ylim(0, max(max(reg_rates), max(clean_rates)) + 5)
     ax1.set_ylabel("Percentage of Held-Out Issues (%)")
-    ax1.set_title("A. 4-Way Matched-Token Outcomes (120 Issues, 40k Budget)")
+    ax1.set_title(f"A. 4-Way Matched-Token Outcomes ({num_issues:,} Issues, 40k Budget)")
     ax1.grid(axis="y", alpha=0.7)
-    ax1.legend(loc="upper right", fontsize=8.5)
+    ax1.legend(loc="upper left", fontsize=8.5)
 
-    # Pareto view: Mean Executed Steps vs. Regression Rate (bubble size ~ tokens)
+    # Pareto view: Mean Tokens (k) vs. Regression Rate (bubble size ~ steps)
     palette = [SLATE, RED, GOLD, EMERALD]
+    offsets = [(8, 8), (-85, -14), (8, -14), (-115, 10)]
     for i, label in enumerate(names):
         ax2.scatter(
-            steps[i],
+            tokens[i],
             reg_rates[i],
-            s=tokens[i] * 7.5,
+            s=steps[i] * 3.0,
             color=palette[i],
             edgecolors="#0f172a",
             linewidth=1.2,
@@ -153,13 +156,15 @@ def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> N
         )
         ax2.annotate(
             label.replace("\n", " "),
-            (steps[i], reg_rates[i]),
-            xytext=(8, -14 if i != 3 else 10),
+            (tokens[i], reg_rates[i]),
+            xytext=offsets[i],
             textcoords="offset points",
             fontsize=8.5,
             fontweight="bold" if i == 3 else "normal",
         )
-    ax2.set_xlabel("Mean Executed Steps per Issue (Lower = Faster Pruning)")
+    ax2.set_xlim(min(tokens) - 3.0, max(tokens) + 5.0)
+    ax2.set_ylim(min(reg_rates) - 1.0, max(reg_rates) + 1.2)
+    ax2.set_xlabel("Mean Tokens (k) per Issue (Lower = Cheaper)")
     ax2.set_ylabel("Test Regression Rate (%) (Lower = Safer)")
     ax2.set_title("B. Efficiency-Safety Pareto Frontier (Ideal: Bottom-Left)")
     ax2.grid(True, alpha=0.7)
@@ -171,34 +176,33 @@ def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> N
 def plot_fig3_ablations(bench: dict[str, Any], out_dir: Path) -> None:
     tr = bench.get("training_report", {})
     tab = tr.get("tabular_baseline", {})
+    logreg_3f = float(tr.get("trivial_logistic_baseline", {}).get("three_feature_auroc", 0.6791))
+    hgb_15f = float(tab.get("overall_auroc", 0.6970))
+    gate_target = float(tr.get("hard_gate_0a_target_auroc", 0.72))
     four = bench["four_way_benchmark"]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.3))
 
-    # Left: Model / Aux Dynamics Ablation
+    # Left: Representation & Baseline Ablation
     ab_labels = [
-        "CPU Tabular\n(No Aux Dynamics)",
-        "CPU Tabular\n(+ Aux Dynamics)",
-        "Gate 0A Target\n(Cloud GPU + bge-small)",
+        "3-Feature\nLogReg",
+        "15-Feature\nHGB",
+        f"Gate 0A Target\n({gate_target:.2f})",
     ]
-    ab_vals = [
-        float(tab.get("overall_auroc_no_aux", 0.6853)),
-        float(tab.get("overall_auroc", 0.6853)),
-        0.72,
-    ]
+    ab_vals = [logreg_3f, hgb_15f, gate_target]
     ab_colors = [SLATE, BLUE, GOLD]
     bars = ax1.bar(ab_labels, ab_vals, color=ab_colors, edgecolor="#0f172a", linewidth=0.7, width=0.52)
     bars[2].set_hatch("//")
     bars[2].set_alpha(0.55)
     for bar, v in zip(bars, ab_vals):
-        ax1.text(bar.get_x() + bar.get_width() / 2, v + 0.012, f"{v:.4f}", ha="center", fontsize=8.5)
-    ax1.set_ylim(0.5, 0.80)
+        ax1.text(bar.get_x() + bar.get_width() / 2, v + 0.008, f"{v:.4f}", ha="center", fontsize=8.5)
+    ax1.set_ylim(0.55, 0.78)
     ax1.set_ylabel("Cross-Repo LORO AUROC")
-    ax1.set_title("A. Aux Dynamics & Representation Ablation")
+    ax1.set_title("A. Feature Representation & Baseline Ablation")
     ax1.grid(axis="y", alpha=0.7)
 
     # Right: Search Policy Ablation (Best-of-N -> Depth-1 PRM -> Full Tree Search)
-    p_labels = ["Best-of-N\n(No PRM)", "Depth-1 PRM\n(Pre-Commit Only)", "Full Foresight\n(Backtrack + Fork)"]
+    p_labels = ["Best-of-N\n(40k cap)", "Depth-1 PRM\n(Pre-Commit Only)", "Full Foresight\n(Backtrack + Fork)"]
     p_keys = ["matched_token_best_of_n", "depth1_prm", "foresight_tree_search"]
     p_reg = [four[k]["regression_rate"] * 100.0 for k in p_keys]
     p_steps = [four[k]["mean_steps"] for k in p_keys]
@@ -208,11 +212,11 @@ def plot_fig3_ablations(bench: dict[str, Any], out_dir: Path) -> None:
     ax2.bar(x - w / 2, p_reg, width=w, color=RED, alpha=0.85, label="Regression Rate (%)")
     ax2.bar(x + w / 2, p_steps, width=w, color=BLUE, alpha=0.85, label="Mean Executed Steps")
     for i in range(len(p_labels)):
-        ax2.text(x[i] - w / 2, p_reg[i] + 1.0, f"{p_reg[i]:.1f}%", ha="center", fontsize=8)
-        ax2.text(x[i] + w / 2, p_steps[i] + 1.0, f"{p_steps[i]:.1f}", ha="center", fontsize=8)
+        ax2.text(x[i] - w / 2, p_reg[i] + 1.5, f"{p_reg[i]:.1f}%", ha="center", fontsize=8)
+        ax2.text(x[i] + w / 2, p_steps[i] + 1.5, f"{p_steps[i]:.1f}", ha="center", fontsize=8)
     ax2.set_xticks(x)
     ax2.set_xticklabels(p_labels, fontsize=8.8)
-    ax2.set_ylim(0, max(p_reg) + 12)
+    ax2.set_ylim(0, max(max(p_reg), max(p_steps)) + 18)
     ax2.set_ylabel("Regression Rate (%) / Mean Steps")
     ax2.set_title("B. Component Ablation: Depth-1 PRM vs. Full Tree Search")
     ax2.grid(axis="y", alpha=0.7)

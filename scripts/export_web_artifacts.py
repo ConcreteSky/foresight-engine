@@ -334,7 +334,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Export compact JSON artifacts for Vercel UI/API.")
     parser.add_argument("--features", default="data/step_features.parquet")
     parser.add_argument("--training-report", default="checkpoints/training_report.json")
-    parser.add_argument("--exp0b", default="checkpoints/exp0b_benchmark.json")
+    parser.add_argument("--exp0b", default="artifacts/exp0b_benchmark.json")
     parser.add_argument("--artifacts-dir", default="artifacts")
     parser.add_argument("--data-tier", default="local_smoke", choices=["local_smoke", "production"])
     parser.add_argument("--max-issues", type=int, default=12)

@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from foresight.ast_graph import ASTCallGraph
 from foresight.features import compute_thrash_ratio, is_test_file, split_source_and_test_diff
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from extract_features import _TEST_CMD_RE, _parse_obs_telemetry  # noqa: E402
 
 
 def test_cached_ast_incremental_equivalence(tmp_path: Path) -> None:
@@ -118,3 +125,148 @@ def test_import_qualified_ast_prevents_name_collisions() -> None:
     assert set(blast.impacted_files) == {"gamma.py", "delta.py"}
     assert "alpha.py" not in blast.impacted_files
     assert blast.call_graph_fan_in == 2
+
+
+def test_parse_obs_telemetry_reframe_with_ansi() -> None:
+    action = "./bin/reframe -c unittests/resources/checks_unlisted/fixtures_simple.py -n ^TestA -r"
+    obs = (
+        "[ReFrame Setup]\n"
+        "  version:           4.2.1\n"
+        "[==========] Running 2 check(s)\n"
+        "[ \x1b[32m PASSED \x1b[0m ] Ran 2/2 test case(s) from 2 check(s) (0 failure(s), 0 skipped, 0 aborted)\n"
+    )
+    exit_code, passed, failed, stderr_text, tests_ran = _parse_obs_telemetry(action, obs)
+    assert tests_ran == 1
+    assert passed == 2
+    assert failed == 0
+    assert exit_code == 0
+    assert stderr_text == ""
+
+
+def test_parse_obs_telemetry_nosetests() -> None:
+    assert _TEST_CMD_RE.search("```\nnosetests\n```")
+    action = "Now let's run the test suite.\n\n```\nnosetests\n```"
+    obs = (
+        "......SSSSSS...E.....................SS..........................SSSSSSSS\n"
+        "======================================================================\n"
+        "ERROR: duecredit.tests.test_cmdline.test_summary_filtering\n"
+        "----------------------------------------------------------------------\n"
+        "Ran 73 tests in 0.642s\n\n"
+        "FAILED (SKIP=16, errors=1)\n"
+    )
+    exit_code, passed, failed, stderr_text, tests_ran = _parse_obs_telemetry(action, obs)
+    assert tests_ran == 1
+    assert passed == 72
+    assert failed == 1
+    assert exit_code == 1
+    assert "ERROR:" in stderr_text
+
+    # nosetests invocation without summary line (e.g., silent pass)
+    ec2, p2, f2, err2, tr2 = _parse_obs_telemetry("nosetests tests/test_ok.py", "OK\n")
+    assert tr2 == 1
+    assert p2 == 1
+    assert f2 == 0
+    assert ec2 == 0
+    assert err2 == ""
+
+
+def test_parse_obs_telemetry_explicit_test_passed() -> None:
+    action = "```\npython test_vdj.py\n```"
+    obs = (
+        "Test passed: Duplicate paths were correctly handled.\n\n"
+        "(Open file: /igseq/test_vdj.py)\n(Current directory: /igseq)\nbash-$"
+    )
+    exit_code, passed, failed, stderr_text, tests_ran = _parse_obs_telemetry(action, obs)
+    assert tests_ran == 1
+    assert passed == 1
+    assert failed == 0
+    assert exit_code == 0
+    assert stderr_text == ""
+
+    action2 = "```\npython test_field_names.py\n```"
+    obs2 = (
+        "All tests passed successfully\n\n"
+        "(Open file: /itemadapter/itemadapter/adapter.py)\n"
+        "(Current directory: /itemadapter)\nbash-$"
+    )
+    ec2, p2, f2, err2, tr2 = _parse_obs_telemetry(action2, obs2)
+    assert tr2 == 1
+    assert p2 == 1
+    assert f2 == 0
+    assert ec2 == 0
+    assert err2 == ""
+
+
+def test_parse_obs_telemetry_standalone_and_truncated_pytest_assertion_error() -> None:
+    action_script = "```\npython test_parse_vdj_paths.py\n```"
+    obs_script = (
+        "Traceback (most recent call last):\n"
+        '  File "/igseq/test_parse_vdj_paths.py", line 15, in <module>\n'
+        "    test_parse_vdj_paths()\n"
+        '  File "/igseq/test_parse_vdj_paths.py", line 13, in test_parse_vdj_paths\n'
+        '    assert len(set(paths)) == len(result)\n'
+        "AssertionError\n\n"
+        "(Open file: /igseq/test_parse_vdj_paths.py)\n"
+    )
+    ec, p, f, err, tr = _parse_obs_telemetry(action_script, obs_script)
+    assert tr == 1
+    assert p == 0
+    assert f == 1
+    assert ec == 1
+    assert "AssertionError" in err
+
+    action_pytest = "```\npytest tests/test_cognitive_complexity.py\n```"
+    obs_pytest = (
+        "============================= test session starts ==============================\n"
+        "    def test_simple_if_serial_heterogenious_condition_complexity():\n"
+        ">       assert get_code_snippet_compexity(\"\"\"\n"
+        "        def f(a, b):\n"
+        "            if a and b or True:  # +3\n"
+        "                return 1\n"
+        "        \"\"\") == 3\n"
+        "E       AssertionError: assert 4 == 3\n"
+        "E        +  where 4 = get_code_snippet_compexity(...)\n"
+    )
+    ec2, p2, f2, err2, tr2 = _parse_obs_telemetry(action_pytest, obs_pytest)
+    assert tr2 == 1
+    assert p2 == 0
+    assert f2 == 1
+    assert ec2 == 1
+    assert "AssertionError:" in err2
+
+
+def test_parse_obs_telemetry_ignores_file_viewer_and_search() -> None:
+    action_open = 'edit 10:12\n    print("Test passed: No duplicate paths found.")\nend_of_edit'
+    obs_viewer = (
+        "[File: /igseq/igseq/test_parse_vdj_paths.py (17 lines total)]\n"
+        "1:from vdj import parse_vdj_paths\n"
+        "10:if not duplicate_paths:\n"
+        '11:    print("Test passed: No duplicate paths found.")\n'
+    )
+    ec, p, f, err, tr = _parse_obs_telemetry(action_open, obs_viewer)
+    assert tr == 0
+    assert p == 0
+    assert f == 0
+    assert ec == 0
+    assert err == ""
+
+    # Edit syntax-error preview containing [File: and All tests passed must also not count as a test run
+    obs_edit_err = (
+        "Your proposed edit has introduced new syntax error(s).\n\n"
+        "ERRORS:\n- E999 IndentationError: unexpected indent\n\n"
+        "[File: /itemadapter/test_field_names.py (20 lines total)]\n"
+        '20:print("All tests passed successfully")\n'
+    )
+    ec2, p2, f2, err2, tr2 = _parse_obs_telemetry("edit 1:2\nimport pytest\nend_of_edit", obs_edit_err)
+    assert tr2 == 0
+    assert p2 == 0
+    assert f2 == 0
+
+    # Searching for AssertionError is not a test failure
+    ec3, p3, f3, err3, tr3 = _parse_obs_telemetry(
+        'search_dir "AssertionError" sqllineage',
+        'No matches found for "AssertionError" in /sqllineage/sqllineage\n',
+    )
+    assert tr3 == 0
+    assert p3 == 0
+    assert f3 == 0

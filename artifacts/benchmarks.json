@@ -904,56 +904,65 @@
         "batch_size": 512
       }
     },
-    "trivial_2feature_logreg_loro_auroc": 0.6722
+    "trivial_2feature_logreg_loro_auroc": 0.6722,
+    "trivial_logistic_baseline": {
+      "three_feature_auroc": 0.6791,
+      "two_feature_auroc": 0.6761,
+      "features": [
+        "step_frac",
+        "source_diff_lines",
+        "test_diff_ratio"
+      ]
+    }
   },
   "four_way_benchmark": {
     "strong_heuristic": {
       "policy": "strong_heuristic",
-      "num_issues": 350,
-      "clean_pass_rate": 0.1257,
-      "raw_pass_rate": 0.1343,
-      "regression_rate": 0.0543,
-      "mean_tokens_used": 33248.9,
-      "mean_steps": 22.61,
-      "total_vetoes": 1053,
+      "num_issues": 1500,
+      "clean_pass_rate": 0.0753,
+      "raw_pass_rate": 0.08,
+      "regression_rate": 0.0307,
+      "mean_tokens_used": 14263.2,
+      "mean_steps": 41.52,
+      "total_vetoes": 5517,
       "total_forks": 0,
-      "total_backtracks": 27
+      "total_backtracks": 161
     },
     "matched_token_best_of_n": {
       "policy": "matched_token_best_of_n",
-      "num_issues": 350,
-      "clean_pass_rate": 0.1143,
-      "raw_pass_rate": 0.1229,
-      "regression_rate": 0.0486,
-      "mean_tokens_used": 35448.0,
-      "mean_steps": 25.32,
+      "num_issues": 1500,
+      "clean_pass_rate": 0.0827,
+      "raw_pass_rate": 0.088,
+      "regression_rate": 0.068,
+      "mean_tokens_used": 30901.8,
+      "mean_steps": 87.63,
       "total_vetoes": 0,
       "total_forks": 0,
       "total_backtracks": 0
     },
     "depth1_prm": {
       "policy": "depth1_prm",
-      "num_issues": 350,
-      "clean_pass_rate": 0.1286,
-      "raw_pass_rate": 0.1314,
-      "regression_rate": 0.0371,
-      "mean_tokens_used": 38006.3,
-      "mean_steps": 26.6,
-      "total_vetoes": 596,
+      "num_issues": 1500,
+      "clean_pass_rate": 0.1013,
+      "raw_pass_rate": 0.106,
+      "regression_rate": 0.042,
+      "mean_tokens_used": 29456.9,
+      "mean_steps": 83.37,
+      "total_vetoes": 2641,
       "total_forks": 0,
       "total_backtracks": 0
     },
     "foresight_tree_search": {
       "policy": "foresight_tree_search",
-      "num_issues": 350,
-      "clean_pass_rate": 0.1286,
-      "raw_pass_rate": 0.1286,
-      "regression_rate": 0.0314,
-      "mean_tokens_used": 36953.9,
-      "mean_steps": 19.14,
-      "total_vetoes": 577,
-      "total_forks": 552,
-      "total_backtracks": 448
+      "num_issues": 1500,
+      "clean_pass_rate": 0.1033,
+      "raw_pass_rate": 0.108,
+      "regression_rate": 0.0427,
+      "mean_tokens_used": 26710.7,
+      "mean_steps": 42.56,
+      "total_vetoes": 2563,
+      "total_forks": 2873,
+      "total_backtracks": 3731
     }
   },
   "bootstrap_ci": {

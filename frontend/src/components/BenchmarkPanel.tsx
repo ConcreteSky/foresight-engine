@@ -8,10 +8,25 @@ interface BenchmarkPanelProps {
 
 const POLICY_LABELS: Record<string, string> = {
   strong_heuristic: "Strong Heuristic Baseline",
-  matched_token_best_of_n: "Best-of-N (40k Cap)",
+  matched_token_best_of_n: "Best-of-N (40k cap)",
   depth1_prm: "Depth-1 PRM (Pre-Commit Only)",
   foresight_tree_search: "Foresight Tree Search (Full)",
 };
+
+const DELTA_POLICY_LABELS: Record<string, string> = {
+  foresight_tree_search: "Foresight",
+  strong_heuristic: "Strong Heuristic",
+  matched_token_best_of_n: "Best-of-N (40k cap)",
+  best_of_n_40k: "Best-of-N (40k cap)",
+  depth1_prm: "Depth-1 PRM",
+};
+
+function formatPairedDeltaLabel(pair: string): string {
+  return pair
+    .split(" - ")
+    .map((part) => DELTA_POLICY_LABELS[part.trim()] ?? part.trim())
+    .join(" − ");
+}
 
 export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, loading = false }) => {
   if (loading) {
@@ -67,7 +82,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
         <div className="panel" style={{ padding: 16 }}>
           <div className="metric-cell-label">Veto Precision</div>
           <div className="metric-cell-val" style={{ fontSize: "1.5rem" }}>
-            {(cal.veto_precision * 100).toFixed(1)}%
+            {(cal.veto_precision * 100).toFixed(2)}%
           </div>
           <div className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)", marginTop: 4 }}>
             Fork rate {(cal.fork_rate * 100).toFixed(2)}% (≤ 15% cap)
@@ -207,7 +222,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
                 <tbody>
                   {Object.entries(benchmarks.bootstrap_ci.paired_deltas).map(([pair, d]) => (
                     <tr key={pair}>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>{pair.replace("matched_token_best_of_n", "best_of_n_40k")}</td>
+                      <td className="mono" style={{ fontSize: "0.72rem" }}>{formatPairedDeltaLabel(pair)}</td>
                       <td className="mono" style={{ fontSize: "0.72rem" }}>
                         {(d.clean_pass.delta * 100 >= 0 ? "+" : "")}
                         {(d.clean_pass.delta * 100).toFixed(2)}pp [{(d.clean_pass.ci95[0] * 100).toFixed(2)}, {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (p={d.clean_pass.p_value.toFixed(3)})
@@ -250,7 +265,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               target="_blank"
               rel="noreferrer"
             >
-              Technical Report (6-Page Paper) ↗
+              Technical write-up ↗
             </a>
             <a
               href="https://github.com/ConcreteSky/foresight-engine/blob/main/docs/ERROR_ANALYSIS.md"

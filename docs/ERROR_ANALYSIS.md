@@ -268,3 +268,15 @@ Computed strictly from **188,917** real Leave-Repos-Out (LORO) out-of-fold step 
 1. **Static AST blind spots drive False Negatives:** Many slipped failures have `call_graph_fan_in == 0` because Python plugins, CLI dispatchers, and reflection/dynamic imports hide call edges from static AST traversal.
 2. **Test-runner output variance drives False Positives:** Repositories using custom test harnesses or verbose logs without standard `N passed` summaries register `prev_test_pass_rate = 0.0`, causing $M_{\text{pre}}$ to over-penalize healthy edits.
 3. **High-signal repositories vs. domain shift:** Compact, idiomatic Python libraries generalize strongly (`AUROC > 0.75`), while large multi-backend repos (`iterative/dvc`) exhibit severe covariate shift without dense semantic code embeddings (`notebooks/train_colab.ipynb`).
+
+---
+
+## 6. Step-Level Label Inheritance
+
+`y_pass` (and therefore `y_unverified_failure`) inherits the episode's final outcome: `177,555 / 188,917` steps (`93.99%`) belong to failed episodes, and `145,734 / 188,917` steps (`77.14%`) are labeled `y_unverified_failure = 1` solely because their episode failed at the end (with `y_reg == 0` and `ast_parse_ok == 1`). As a result, good early steps in failed runs are labeled bad. As a separate diagnostic experiment (without replacing the current target), predicting actual step-level test regression (`y_reg == 1`, `n = 970` positive steps) from `PRE_COMMIT_SCALAR_COLS` with logistic regression under the same 10-fold LORO setup achieves `0.9024` AUROC.
+
+---
+
+## 7. Test-Runner Parser Check
+
+Expanding `_parse_obs_telemetry` in `scripts/extract_features.py` for ReFrame, `nosetests`, standalone Python test scripts, and truncated pytest `AssertionError` while excluding `[File:` file-viewer output changed `prev_test_pass_rate` from `0.0` to `>0.0` on `518` steps (and cleared `2,059` false-positive `[File:` viewer parses), but re-evaluating under the same 10-fold LORO folds gave `0.6930` vs `0.6970`, so the deployed `0.6970` model was kept unchanged.

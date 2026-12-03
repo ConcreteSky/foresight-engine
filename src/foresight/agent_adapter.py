@@ -22,6 +22,8 @@ from typing import Any, Callable, Mapping, Protocol
 from foresight.ast_graph import ASTCallGraph
 from foresight.config import BacktrackConfig, GatingConfig, ModelConfig
 from foresight.features import (
+    MAX_STEP_BUDGET,
+    MAX_TOKEN_BUDGET,
     compute_issue_symbol_cosine,
     compute_thrash_ratio,
     compute_traceback_repeat_sim,
@@ -268,8 +270,8 @@ class ForesightAgentWrapper:
             touched_symbols,
         )
         rec: dict[str, Any] = {
-            "step_frac": min(1.0, edit.step_idx / 20.0),
-            "tokens_rem_frac": max(0.0, min(1.0, self.controller.budget_rem / 40000.0)),
+            "step_frac": round(min(1.0, edit.step_idx / float(MAX_STEP_BUDGET)), 4),
+            "tokens_rem_frac": round(max(0.0, min(1.0, self.controller.budget_rem / float(MAX_TOKEN_BUDGET))), 4),
             "prev_exit_code": self._prev_exit_code,
             "prev_test_pass_rate": self._prev_pass_rate,
             "prev_tests_ran": self._prev_tests_ran,
@@ -364,35 +366,39 @@ class ForesightAgentWrapper:
                 )
             alt_edit = propose_alternative()
             winner_edit, win_out = self.fork_and_select((edit, alt_edit), run_tests)
+            win_blast = self.ast_graph.clone().update_files(winner_edit.file_updates)
+            win_ruff = self._compute_ruff_for_updates(winner_edit.file_updates)
             self._apply_updates_to_dir(self.repo_dir, winner_edit.file_updates)
             self.ast_graph = ASTCallGraph.from_directory(self.repo_dir)
-            self._step_trees[winner_edit.step_idx] = self._snapshot_tree()
-            return AgentStepResult(
-                decision="FORK_SELECTED",
-                applied=True,
-                backtracked_to_step=None,
-                feedback_message=f"Selected winning worktree edit: {winner_edit.action_summary}",
-                v_pre=pre_pred.value,
-                v_post=pre_pred.value,
-                sigma=pre_pred.sigma,
-                blast_radius=blast.call_graph_fan_in,
-                execution=win_out,
+            selected_edit = winner_edit
+            selected_blast = win_blast
+            selected_ruff = win_ruff
+            outcome = win_out
+            decision = "FORK_SELECTED"
+            feedback_message: str | None = (
+                f"Selected winning worktree edit: {winner_edit.action_summary}"
             )
+        else:
+            # Apply edit to repo and execute test suite
+            self._apply_updates_to_dir(self.repo_dir, edit.file_updates)
+            self.ast_graph = probe_graph
+            selected_edit = edit
+            selected_blast = blast
+            selected_ruff = ruff_errs
+            outcome = run_tests(self.repo_dir)
+            decision = "COMMIT"
+            feedback_message = None
 
-        # Apply edit to repo and execute test suite
-        self._apply_updates_to_dir(self.repo_dir, edit.file_updates)
-        self.ast_graph = probe_graph
-        self.controller.budget_rem = max(0.0, self.controller.budget_rem - edit.tokens_spent)
-        self.context.record_step_message(edit.step_idx, "assistant", edit.action_summary)
+        self.controller.budget_rem = max(0.0, self.controller.budget_rem - selected_edit.tokens_spent)
+        self.context.record_step_message(selected_edit.step_idx, "assistant", selected_edit.action_summary)
 
-        outcome = run_tests(self.repo_dir)
         post_rec = self._build_feature_dict(
-            edit,
-            blast.call_graph_fan_in,
-            blast.ast_parse_ok,
-            blast.cyclomatic_delta,
-            blast.touched_symbols,
-            ruff_errs,
+            selected_edit,
+            selected_blast.call_graph_fan_in,
+            selected_blast.ast_parse_ok,
+            selected_blast.cyclomatic_delta,
+            selected_blast.touched_symbols,
+            selected_ruff,
             exec_outcome=outcome,
         )
         self.last_post_features = post_rec
@@ -406,8 +412,8 @@ class ForesightAgentWrapper:
             self._best_pass_rate = cur_pass_rate
 
         node = SearchNode(
-            node_id=f"s{edit.step_idx}",
-            step_idx=edit.step_idx,
+            node_id=f"s{selected_edit.step_idx}",
+            step_idx=selected_edit.step_idx,
             parent_id=active_node.node_id,
             v_post=post_pred.value,
             v_pre=pre_pred.value,
@@ -416,11 +422,11 @@ class ForesightAgentWrapper:
             q_hygiene=post_pred.q_hygiene,
             c_rem=post_pred.c_rem,
             sigma=pre_pred.sigma,
-            prog_score=float(pre_rec["prog_score"]),
-            action_summary=edit.action_summary,
-            blast_radius=blast.call_graph_fan_in,
-            source_diff_lines=int(pre_rec["source_diff_lines"]),
-            test_diff_lines=int(pre_rec["test_diff_lines"]),
+            prog_score=float(post_rec["prog_score"]),
+            action_summary=selected_edit.action_summary,
+            blast_radius=selected_blast.call_graph_fan_in,
+            source_diff_lines=int(post_rec["source_diff_lines"]),
+            test_diff_lines=int(post_rec["test_diff_lines"]),
         )
         self.controller.add_node(node)
 
@@ -430,10 +436,10 @@ class ForesightAgentWrapper:
             self._restore_git_checkpoint(target_tree)
             summary = self.context.rollback_to_step(
                 target_step=bt.target_step_idx,
-                aborted_step=edit.step_idx,
-                aborted_edit=edit.action_summary,
+                aborted_step=selected_edit.step_idx,
+                aborted_edit=selected_edit.action_summary,
                 failure_trace=outcome.stderr or outcome.stdout,
-                blast_radius=blast.call_graph_fan_in,
+                blast_radius=selected_blast.call_graph_fan_in,
             )
             self._prev_stderr = outcome.stderr
             return AgentStepResult(
@@ -444,13 +450,13 @@ class ForesightAgentWrapper:
                 v_pre=pre_pred.value,
                 v_post=post_pred.value,
                 sigma=pre_pred.sigma,
-                blast_radius=blast.call_graph_fan_in,
+                blast_radius=selected_blast.call_graph_fan_in,
                 execution=outcome,
             )
 
         # Snapshot verified checkpoint via non-polluting git write-tree (zero commits added to user branch!)
-        self._step_trees[edit.step_idx] = self._snapshot_tree()
-        self._history_files.append(set(edit.file_updates.keys()))
+        self._step_trees[selected_edit.step_idx] = self._snapshot_tree()
+        self._history_files.append(set(selected_edit.file_updates.keys()))
         self._prev_exit_code = outcome.exit_code
         self._prev_pass_rate = cur_pass_rate
         self._prev_tests_ran = tests_ran
@@ -459,14 +465,14 @@ class ForesightAgentWrapper:
         self._prev_stderr = outcome.stderr
 
         return AgentStepResult(
-            decision="COMMIT",
+            decision=decision,
             applied=True,
             backtracked_to_step=None,
-            feedback_message=None,
+            feedback_message=feedback_message,
             v_pre=pre_pred.value,
             v_post=post_pred.value,
             sigma=pre_pred.sigma,
-            blast_radius=blast.call_graph_fan_in,
+            blast_radius=selected_blast.call_graph_fan_in,
             execution=outcome,
         )
 

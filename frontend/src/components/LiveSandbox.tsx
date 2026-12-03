@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   generateLiveBranches,
   indexRepoFiles,
@@ -14,13 +14,16 @@ import {
 
 interface LiveSandboxProps {
   trajectories: TrajectoryTree[];
+  calibratedThresholds?: { delta_veto: number; sigma_fork: number } | null;
 }
 
 type GatingPreset = "strict" | "calibrated" | "permissive";
 
+const FALLBACK_CALIBRATED = { delta_veto: 0.05048, sigma_fork: 0.01154 };
+
 const GATING_PRESETS: Record<GatingPreset, { label: string; delta_veto: number; sigma_fork: number }> = {
   strict: { label: "Strict", delta_veto: 0.03, sigma_fork: 0.008 },
-  calibrated: { label: "Calibrated", delta_veto: 0.0505, sigma_fork: 0.0115 },
+  calibrated: { label: "Calibrated", ...FALLBACK_CALIBRATED },
   permissive: { label: "Permissive", delta_veto: 0.14, sigma_fork: 0.035 },
 };
 
@@ -72,7 +75,7 @@ const PROVIDER_PLACEHOLDERS: Record<BYOKProvider, string> = {
   openrouter: "openai/gpt-4o-mini",
 };
 
-export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
+export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibratedThresholds }) => {
   const [mode, setMode] = useState<"compare" | "byok">("compare");
   const [projectName, setProjectName] = useState<string>("Workspace (4 .py files)");
   const [issue, setIssue] = useState<string>(
@@ -94,11 +97,31 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
   const [modelName, setModelName] = useState<string>("");
 
   // Plain-English Gating Mode + Collapsible Advanced Thresholds
+  const presets = useMemo<Record<GatingPreset, { label: string; delta_veto: number; sigma_fork: number }>>(
+    () => ({
+      ...GATING_PRESETS,
+      calibrated: {
+        label: "Calibrated",
+        delta_veto: calibratedThresholds?.delta_veto ?? FALLBACK_CALIBRATED.delta_veto,
+        sigma_fork: calibratedThresholds?.sigma_fork ?? FALLBACK_CALIBRATED.sigma_fork,
+      },
+    }),
+    [calibratedThresholds]
+  );
+
   const [gatingPreset, setGatingPreset] = useState<GatingPreset>("calibrated");
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
-  const [deltaVeto, setDeltaVeto] = useState<number>(GATING_PRESETS.calibrated.delta_veto);
-  const [sigmaFork, setSigmaFork] = useState<number>(GATING_PRESETS.calibrated.sigma_fork);
+  const [deltaVeto, setDeltaVeto] = useState<number>(presets.calibrated.delta_veto);
+  const [sigmaFork, setSigmaFork] = useState<number>(presets.calibrated.sigma_fork);
   const [tokenBudget, setTokenBudget] = useState<number>(40000);
+  const hasManualThresholdEditRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (calibratedThresholds && gatingPreset === "calibrated" && !hasManualThresholdEditRef.current) {
+      setDeltaVeto(calibratedThresholds.delta_veto);
+      setSigmaFork(calibratedThresholds.sigma_fork);
+    }
+  }, [calibratedThresholds, gatingPreset]);
 
   // Ingestion & drawer state
   const [githubUrl, setGithubUrl] = useState<string>("");
@@ -125,9 +148,10 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
   const activePatch = patches[activePatchIdx] ?? patches[0];
 
   const applyGatingPreset = (preset: GatingPreset) => {
+    hasManualThresholdEditRef.current = false;
     setGatingPreset(preset);
-    setDeltaVeto(GATING_PRESETS[preset].delta_veto);
-    setSigmaFork(GATING_PRESETS[preset].sigma_fork);
+    setDeltaVeto(presets[preset].delta_veto);
+    setSigmaFork(presets[preset].sigma_fork);
     markDirty();
   };
 
@@ -990,6 +1014,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       step={0.005}
                       value={deltaVeto}
                       onChange={(e) => {
+                        hasManualThresholdEditRef.current = true;
                         setDeltaVeto(Number(e.target.value));
                         markDirty();
                       }}
@@ -1011,6 +1036,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories }) => {
                       step={0.002}
                       value={sigmaFork}
                       onChange={(e) => {
+                        hasManualThresholdEditRef.current = true;
                         setSigmaFork(Number(e.target.value));
                         markDirty();
                       }}

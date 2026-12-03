@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from foresight.ast_graph import ASTCallGraph
 from foresight.config import BacktrackConfig, GatingConfig
 from foresight.features import (
+    MAX_STEP_BUDGET,
     compute_issue_symbol_cosine,
     compute_traceback_repeat_sim,
     split_source_and_test_diff,
@@ -381,9 +382,12 @@ class PriorStateInput(BaseModel):
     v_post_prev: float = Field(default=0.45)
 
 
+_DEFAULT_GATING = GatingConfig()
+
+
 class GatingInput(BaseModel):
-    delta_veto: float = Field(default=0.1032, ge=0.0, le=1.0)
-    sigma_fork: float = Field(default=0.0253, ge=0.0, le=0.5)
+    delta_veto: float = Field(default=_DEFAULT_GATING.delta_veto, ge=0.0, le=1.0)
+    sigma_fork: float = Field(default=_DEFAULT_GATING.sigma_fork, ge=0.0, le=0.5)
     token_budget: float = Field(default=40000.0, ge=0.0, le=200000.0)
     c_fork: float = Field(default=2500.0, ge=0.0, le=50000.0)
 
@@ -669,6 +673,11 @@ def _call_byok_llm(
     repo_files: dict[str, str],
 ) -> list[dict[str, str]]:
     """Call user-supplied LLM provider via stdlib urllib.request (12s timeout; never leaks api_key)."""
+    if any(ord(c) < 32 or ord(c) == 127 for c in api_key):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid API key format: control characters are not allowed.",
+        )
     if not _MODEL_NAME_RE.match(model) or ".." in model:
         raise HTTPException(
             status_code=422,
@@ -775,7 +784,7 @@ def _call_byok_llm(
             status_code=422,
             detail=f"{provider} request failed with HTTP {code}. Verify the model name and key.",
         ) from None
-    except (urllib.error.URLError, TimeoutError):
+    except (urllib.error.URLError, TimeoutError, ValueError):
         raise HTTPException(
             status_code=422,
             detail=f"Timed out or could not reach {provider} within 12s.",
@@ -929,7 +938,7 @@ def create_app() -> FastAPI:
 
         ps = req.prior_state
         rec = {
-            "step_frac": round(ps.step_idx / float(max(1, ps.total_steps)), 4),
+            "step_frac": round(min(1.0, ps.step_idx / float(MAX_STEP_BUDGET)), 4),
             "tokens_rem_frac": ps.tokens_rem_frac,
             "prev_exit_code": ps.prev_exit_code,
             "prev_test_pass_rate": ps.prev_test_pass_rate,
@@ -1050,7 +1059,7 @@ def create_app() -> FastAPI:
             blast = graph.clone().update_files(updates)
             diff_m = split_source_and_test_diff(step.proposed_diff)
             pre_rec = {
-                "step_frac": round(idx / float(max(1, len(req.steps))), 4),
+                "step_frac": round(min(1.0, idx / float(MAX_STEP_BUDGET)), 4),
                 "tokens_rem_frac": round(max(0.0, ctrl.budget_rem / max(1.0, req.gating_cfg.token_budget)), 4),
                 "prev_exit_code": prev_exit,
                 "prev_test_pass_rate": 0.8 if prev_exit == 0 else 0.1,
@@ -1270,7 +1279,8 @@ def create_app() -> FastAPI:
                 break
 
         def _fetch_one_raw(rel_path: str) -> tuple[str, str | None]:
-            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{rel_path}"
+            encoded_path = urllib.parse.quote(rel_path, safe="/")
+            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{encoded_path}"
             try:
                 with _safe_github_urlopen(
                     urllib.request.Request(raw_url, headers={"User-Agent": "foresight-engine-web/0.3"}),
@@ -1362,7 +1372,7 @@ def create_app() -> FastAPI:
 
         # Base checkpoint s0 scored strictly with Pre-Commit M_pre (zero diffs applied)
         s0_rec = {
-            "step_frac": 0.1,
+            "step_frac": 0.0,
             "tokens_rem_frac": 0.95,
             "prev_exit_code": 0,
             "prev_test_pass_rate": 0.5,
@@ -1466,7 +1476,7 @@ def create_app() -> FastAPI:
                 prog_score += 1.0
 
             pre_rec = {
-                "step_frac": 0.25,
+                "step_frac": round(min(1.0, 1 / float(MAX_STEP_BUDGET)), 4),
                 "tokens_rem_frac": 0.85,
                 "prev_exit_code": 0,
                 "prev_test_pass_rate": 0.5,
@@ -1582,7 +1592,9 @@ def create_app() -> FastAPI:
                 issue_description, custom.proposed_diff, c_blast.touched_symbols
             )
             c_rec = {
-                "step_frac": min(0.95, (int(parent_node["step_idx"]) + 1) * 0.25),
+                "step_frac": round(
+                    min(1.0, (int(parent_node["step_idx"]) + 1) / float(MAX_STEP_BUDGET)), 4
+                ),
                 "tokens_rem_frac": max(0.15, 0.9 - (int(parent_node["step_idx"]) + 1) * 0.15),
                 "prev_exit_code": 0,
                 "prev_test_pass_rate": 0.5,
@@ -1750,6 +1762,11 @@ def create_app() -> FastAPI:
     @app.post("/api/generate-branches")
     def generate_branches(req: GenerateBranchesRequest) -> dict[str, Any]:
         """Mode B: Optional BYOK Live LLM Branching & Pre-Commit PRM Pruning (stdlib urllib only)."""
+        if any(ord(c) < 32 or ord(c) == 127 for c in req.api_key):
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid API key format: control characters are not allowed.",
+            )
         _validate_payload_limits(req.repo_files, {}, "", req.issue_description)
         if not req.repo_files:
             raise HTTPException(

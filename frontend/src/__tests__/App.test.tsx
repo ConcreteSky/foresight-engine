@@ -157,8 +157,8 @@ const MOCK_BENCHMARKS = {
   loro_calibration: {
     overall_auroc: 0.7378,
     per_repo_auroc: { fold_1: 0.8515 },
-    delta_veto: 0.1032,
-    sigma_fork: 0.0253,
+    delta_veto: 0.05048,
+    sigma_fork: 0.01154,
     veto_precision: 1.0,
     false_veto_rate_on_pass: 0.0,
     fork_rate: 0.1499,
@@ -221,7 +221,7 @@ describe("Foresight Engine Real Branching Product UI", () => {
     // Must NOT auto-run silently before user clicks Run Foresight
     expect(screen.queryByTestId("run-delta-bar")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByText("Run Foresight")[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
     await waitFor(() => {
       expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
     });
@@ -242,5 +242,49 @@ describe("Foresight Engine Real Branching Product UI", () => {
 
     fireEvent.click(screen.getByText("Benchmarks"));
     expect(screen.getByText("0.7378")).toBeInTheDocument();
+  });
+
+  it("reads calibrated thresholds from /api/benchmarks and sends them in Run Foresight", async () => {
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+    const customBenchmarks = {
+      ...MOCK_BENCHMARKS,
+      loro_calibration: {
+        ...MOCK_BENCHMARKS.loro_calibration,
+        delta_veto: 0.0777,
+        sigma_fork: 0.0222,
+      },
+    };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("/api/branch-foresight")) {
+        return { ok: true, json: async () => MOCK_BRANCH };
+      }
+      if (url.includes("/api/trajectories")) {
+        return { ok: true, json: async () => MOCK_TRAJECTORIES };
+      }
+      if (url.includes("/api/replays")) {
+        return { ok: true, json: async () => MOCK_REPLAYS };
+      }
+      return { ok: true, json: async () => customBenchmarks };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/δ=0\.0777, σ=0\.0222/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
+    });
+
+    const branchCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/branch-foresight")
+    );
+    expect(branchCall).toBeDefined();
+    const sentPayload = JSON.parse(String(branchCall![1]?.body));
+    expect(sentPayload.gating.delta_veto).toBe(0.0777);
+    expect(sentPayload.gating.sigma_fork).toBe(0.0222);
   });
 });
