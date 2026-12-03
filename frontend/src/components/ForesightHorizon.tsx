@@ -157,8 +157,18 @@ export const ForesightHorizon: React.FC<ForesightHorizonProps> = React.memo(
             return (
               <g
                 key={node.node_id}
+                className="tree-node-interactive"
                 transform={`translate(${x}, ${y})`}
+                tabIndex={0}
+                role="button"
+                aria-label={`Step ${node.step_idx + 1}: ${node.action_summary} (${node.gate_action}, ${Math.round(node.p_pass * 100)}% pass)`}
                 onClick={() => onSelectNode(node)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectNode(node);
+                  }
+                }}
                 style={{ cursor: "pointer" }}
                 data-testid={`tree-node-${node.node_id}`}
               >

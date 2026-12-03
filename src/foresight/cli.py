@@ -18,8 +18,9 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from foresight.ast_graph import ASTCallGraph
+from foresight.ast_graph import ASTCallGraph, parse_python_file_summary
 from foresight.config import BacktrackConfig, BenchmarkConfig, GatingConfig, ModelConfig
+from foresight.explain import explain_decision
 from foresight.features import (
     MAX_STEP_BUDGET,
     compute_issue_symbol_cosine,
@@ -217,6 +218,24 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
         args.issue_text, unified_diff, blast.touched_symbols
     )
 
+    rec = {
+        "step_frac": step_frac,
+        "tokens_rem_frac": args.tokens_rem_frac,
+        "prev_exit_code": args.prev_exit_code,
+        "prev_test_pass_rate": args.prev_test_pass_rate,
+        "prev_tests_ran": 1 if args.prev_tests_ran else 0,
+        "prog_score": args.prog_score,
+        "thrash_ratio_prev": args.thrash_ratio_prev,
+        "source_diff_lines": diff_metrics.source_diff_lines,
+        "test_diff_lines": diff_metrics.test_diff_lines,
+        "ast_parse_ok": blast.ast_parse_ok,
+        "call_graph_fan_in": blast.call_graph_fan_in,
+        "cyclomatic_delta": blast.cyclomatic_delta,
+        "ruff_new_errors": ruff_new_errors,
+        "unrelated_file_scatter": diff_metrics.unrelated_file_scatter,
+        "issue_symbol_cosine": issue_cos,
+    }
+
     # Load trained model (.json PurePythonPRMEnsemble bundle or .pkl TabularPRMEnsemble)
     model_path = Path(args.model) if args.model else None
     if model_path and model_path.exists():
@@ -229,23 +248,6 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
 
             model = TabularPRMEnsemble.load(model_path)
 
-        rec = {
-            "step_frac": step_frac,
-            "tokens_rem_frac": args.tokens_rem_frac,
-            "prev_exit_code": args.prev_exit_code,
-            "prev_test_pass_rate": args.prev_test_pass_rate,
-            "prev_tests_ran": 1 if args.prev_tests_ran else 0,
-            "prog_score": args.prog_score,
-            "thrash_ratio_prev": args.thrash_ratio_prev,
-            "source_diff_lines": diff_metrics.source_diff_lines,
-            "test_diff_lines": diff_metrics.test_diff_lines,
-            "ast_parse_ok": blast.ast_parse_ok,
-            "call_graph_fan_in": blast.call_graph_fan_in,
-            "cyclomatic_delta": blast.cyclomatic_delta,
-            "ruff_new_errors": ruff_new_errors,
-            "unrelated_file_scatter": diff_metrics.unrelated_file_scatter,
-            "issue_symbol_cosine": issue_cos,
-        }
         pred = model.predict_one(rec)
         v_pre = pred.value
         sigma = pred.sigma
@@ -271,12 +273,34 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
         budget_rem=args.budget_rem,
         cfg=gate_cfg,
     )
+    broken_files = (
+        [
+            rel
+            for rel, code in sorted(
+                (k.replace("\\", "/").lstrip("./"), v) for k, v in modified_sources.items()
+            )
+            if rel.endswith(".py")
+            and code is not None
+            and not parse_python_file_summary(rel, code).parse_ok
+        ]
+        if blast.ast_parse_ok == 0
+        else []
+    )
+    explanation = explain_decision(
+        rec,
+        {"p_pass": p_pass, "p_reg": p_reg, "sigma": sigma, "value": v_pre},
+        decision.action,
+        broken_files=broken_files,
+        delta_veto=gate_cfg.delta_veto,
+        sigma_fork=gate_cfg.sigma_fork,
+    )
 
     payload: dict[str, Any] = {
         "decision": decision.action,
         "advantage": decision.advantage,
         "sigma": decision.sigma,
         "reason": decision.reason,
+        "explanation": explanation,
         "p_pass": p_pass,
         "p_reg": p_reg,
         "v_pre": v_pre,
@@ -300,6 +324,8 @@ def _cmd_eval_step(args: argparse.Namespace) -> int:
             f"src_lines={diff_metrics.source_diff_lines}  test_lines={diff_metrics.test_diff_lines}"
         )
         print(f"  {decision.reason}")
+        for sentence in explanation:
+            print(f"  - {sentence}")
     return 0
 
 

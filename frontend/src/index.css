@@ -132,7 +132,7 @@ a:hover {
 }
 
 .app-header {
-  height: 56px;
+  min-height: 56px;
   border-bottom: 1px solid var(--pencil-faint);
   background: var(--bg-page);
   position: sticky;
@@ -142,13 +142,14 @@ a:hover {
 
 .app-header-inner {
   max-width: 1280px;
-  height: 100%;
+  min-height: 56px;
   margin: 0 auto;
   padding: 0 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px 24px;
 }
 
 .header-brand {
@@ -159,30 +160,32 @@ a:hover {
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.015em;
+  white-space: nowrap;
 }
 
 .header-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  height: 100%;
-  gap: 28px;
+  min-height: 56px;
+  gap: 4px 24px;
 }
 
 .nav-item {
-  height: 100%;
+  min-height: 40px;
   background: transparent;
   border: none;
-  border-bottom: 1px solid transparent;
+  border-bottom: 2px solid transparent;
   color: #8a8a8a;
   font-family: var(--font-sans);
   font-size: 0.875rem;
   font-weight: 500;
-  padding: 0 2px;
+  padding: 6px 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: -1px;
+  white-space: nowrap;
 }
 
 .nav-item:hover {
@@ -349,6 +352,8 @@ a:hover {
   border: 1px solid var(--pencil-line);
   border-radius: 2px;
   padding: 20px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-title {
@@ -482,8 +487,43 @@ select:focus {
   margin-bottom: 18px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 640px) {
   .slider-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-header-inner {
+    padding: 8px 14px;
+    gap: 8px 12px;
+  }
+
+  .header-nav {
+    order: 3;
+    width: 100%;
+    min-height: 0;
+    gap: 6px 16px;
+    border-top: 1px solid var(--pencil-faint);
+    padding-top: 4px;
+  }
+
+  .nav-item {
+    min-height: 36px;
+    font-size: 0.84rem;
+  }
+
+  .app-main {
+    padding: 16px 12px 44px;
+  }
+
+  .first-run-bar-inner {
+    padding: 8px 14px;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .metric-grid-2x2 {
     grid-template-columns: 1fr;
   }
 }
@@ -870,4 +910,118 @@ input[type="range"]::-moz-range-thumb {
 .ast-node-box,
 .ast-edge-line {
   transition: opacity 180ms ease, stroke 180ms ease;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bench-split > *,
+.drawer-grid > *,
+.horizon-layout > *,
+.kpi-row > * {
+  min-width: 0;
+}
+
+.verdict-box {
+  margin-bottom: 12px;
+}
+
+.verdict-decision-pill {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 9px;
+}
+
+.verdict-reasons {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--ink-body);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.verdict-reasons li + li {
+  margin-top: 4px;
+}
+
+.details-panel {
+  background: var(--bg-page);
+  border: 1px solid var(--pencil-faint);
+  border-radius: 2px;
+  margin-bottom: 14px;
+}
+
+.details-summary {
+  cursor: pointer;
+  padding: 9px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--pencil-bright);
+  user-select: none;
+}
+
+.details-summary:hover {
+  color: var(--ink-white);
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.details-metric-label {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+.error-banner {
+  background: #3b1111;
+  color: #fca5a5;
+  border: 1px solid #ef4444;
+  border-radius: 2px;
+  padding: 10px 14px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.github-error-banner {
+  flex: 1 0 100%;
+  margin-bottom: 0;
+  margin-top: 4px;
+}
+
+.tree-node-interactive {
+  outline: none;
+}
+
+.tree-node-interactive:focus-visible {
+  outline: 2px solid var(--fremen-blue);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.tree-node-interactive:focus-visible circle:first-of-type {
+  stroke: var(--fremen-blue);
+  stroke-width: 3;
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--fremen-blue);
+  outline-offset: 2px;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

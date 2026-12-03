@@ -1,3 +1,13 @@
+export class ApiError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export interface TreeNode {
   node_id: string;
   rollout_id: string;
@@ -192,7 +202,7 @@ export async function indexRepoFiles(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `Repo indexing failed (${res.status})`);
+    throw new ApiError(err.detail || `Repo indexing failed (${res.status})`, res.status);
   }
   return res.json();
 }
@@ -231,7 +241,15 @@ export interface BranchTreeNode {
   caller_edges?: Array<{ source: string; target: string; symbol: string }>;
   unified_diff?: string;
   reason: string;
+  explanation?: string[];
   backtrack_summary: string | null;
+}
+
+export interface ForesightVerdict {
+  decision: string;
+  explanation: string[];
+  node_id?: string;
+  branch_label?: string;
 }
 
 export interface CandidateDiffPayload {
@@ -294,6 +312,7 @@ export interface BranchForesightResponsePayload {
   branches?: BranchTreeNode[];
   tree_nodes: BranchTreeNode[];
   tree_edges: Array<{ source: string; target: string; kind: string }>;
+  verdict?: ForesightVerdict;
   summary: {
     recommended_branch: string;
     recommended_node_id?: string;
@@ -322,7 +341,7 @@ export async function generateLiveBranches(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `Live LLM branching failed (${res.status})`);
+    throw new ApiError(err.detail || `Live LLM branching failed (${res.status})`, res.status);
   }
   return res.json();
 }
@@ -335,7 +354,7 @@ export async function loadGitHubProject(url: string): Promise<LoadGitHubProjectR
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `GitHub project load failed (${res.status})`);
+    throw new ApiError(err.detail || `GitHub project load failed (${res.status})`, res.status);
   }
   return res.json();
 }
@@ -350,7 +369,7 @@ export async function runBranchForesight(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `Branch evaluation failed (${res.status})`);
+    throw new ApiError(err.detail || `Branch evaluation failed (${res.status})`, res.status);
   }
   return res.json();
 }

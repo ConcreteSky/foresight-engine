@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   generateLiveBranches,
   indexRepoFiles,
   loadGitHubProject,
@@ -11,6 +12,8 @@ import {
   type RiskySymbolEntry,
   type TrajectoryTree,
 } from "../api/client";
+import { DetailsPanel } from "./DetailsPanel";
+import { resolvePrimaryNode, VerdictBox } from "./VerdictBox";
 
 interface LiveSandboxProps {
   trajectories: TrajectoryTree[];
@@ -68,6 +71,113 @@ const DEFAULT_DIFF = [
   "+    assert parse_record('   ') == {}",
 ].join("\n");
 
+const DEFAULT_ISSUE =
+  "Handle empty whitespace strings in parse_record without breaking api/cli/worker callers.";
+
+export function formatUserError(rawMessage: string, status?: number): string {
+  const msg = (rawMessage || "").trim();
+  const lower = msg.toLowerCase();
+
+  if (msg === "empty_url") {
+    return "Enter a GitHub repository or pull request URL (for example, https://github.com/owner/repo/pull/123).";
+  }
+  if (
+    msg === "non_github_url" ||
+    lower.includes("valid public github") ||
+    lower.includes("disallowed host")
+  ) {
+    return "Only public github.com repository or pull request URLs are supported.";
+  }
+  if (
+    msg === "bad_byok_key" ||
+    status === 401 ||
+    lower.includes("api key") ||
+    lower.includes("invalid key") ||
+    lower.includes("unauthorized") ||
+    lower.includes("authentication") ||
+    lower.includes("control characters")
+  ) {
+    return "API key is missing or invalid. Enter a valid key for the selected provider and try again.";
+  }
+  if (status === 403 || status === 429 || /rate[- ]?limit/.test(lower)) {
+    return "GitHub API rate limit reached. Wait a few minutes or paste a diff directly below.";
+  }
+  if (
+    status === 404 ||
+    lower.includes("not found") ||
+    lower.includes("private") ||
+    lower.includes("unreachable")
+  ) {
+    return "Repository or pull request not found (it may be private or deleted). Check the URL or paste a diff directly.";
+  }
+  if (
+    status === 413 ||
+    lower.includes("too large") ||
+    lower.includes("exceeds maximum")
+  ) {
+    return "Diff or repository payload is too large (400 KB limit). Trim the diff to the changed Python files and try again.";
+  }
+  if (
+    msg === "no_python_files" ||
+    lower.includes("no readable python") ||
+    lower.includes("no python")
+  ) {
+    return "No Python (.py) files were found in this diff. Foresight currently analyzes Python code changes.";
+  }
+  if (
+    msg === "empty_input" ||
+    lower.includes("provide at least one unified diff") ||
+    lower.includes("enter at least one unified diff")
+  ) {
+    return "Provide a Python diff or click Try Example (handwritten) to run Foresight.";
+  }
+  if (
+    msg === "malformed_diff" ||
+    lower.includes("parse the diff") ||
+    lower.includes("unified diff format")
+  ) {
+    return "Could not parse the diff format. Paste a standard unified diff (--- / +++ / @@) or edit the code directly.";
+  }
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("network error") ||
+    lower.includes("load failed")
+  ) {
+    return "Network error while contacting the API. Check your connection and try again.";
+  }
+  if (
+    status === 504 ||
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("aborterror")
+  ) {
+    return "The server took too long to respond (cold start or timeout). Wait a moment and try again.";
+  }
+  return "Unable to complete the request. Check your inputs and try again.";
+}
+
+function validateDiffInput(diffText: string): "no_python_files" | "malformed_diff" | null {
+  const hasDiffHeaders = /(^|\n)(diff --git |--- |\+\+\+ |@@ )/m.test(diffText);
+  if (!hasDiffHeaders) {
+    return "malformed_diff";
+  }
+  const paths: string[] = [];
+  for (const line of diffText.split(/\r?\n/)) {
+    if (line.startsWith("+++ ")) {
+      const p = line.slice(4).trim().replace(/^b\//, "");
+      if (p && p !== "/dev/null") paths.push(p);
+    } else if (line.startsWith("diff --git ")) {
+      const parts = line.split(/\s+/);
+      if (parts[3]) paths.push(parts[3].replace(/^b\//, ""));
+    }
+  }
+  if (paths.length > 0 && !paths.some((p) => p.endsWith(".py"))) {
+    return "no_python_files";
+  }
+  return null;
+}
+
 const PROVIDER_PLACEHOLDERS: Record<BYOKProvider, string> = {
   openai: "gpt-4o-mini",
   gemini: "gemini-2.0-flash",
@@ -78,9 +188,7 @@ const PROVIDER_PLACEHOLDERS: Record<BYOKProvider, string> = {
 export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibratedThresholds }) => {
   const [mode, setMode] = useState<"compare" | "byok">("compare");
   const [projectName, setProjectName] = useState<string>("Workspace (4 .py files)");
-  const [issue, setIssue] = useState<string>(
-    "Handle empty whitespace strings in parse_record without breaking api/cli/worker callers."
-  );
+  const [issue, setIssue] = useState<string>(DEFAULT_ISSUE);
   const [files, setFiles] = useState<Record<string, string>>(DEFAULT_PROJECT_FILES);
   const [activeFile, setActiveFile] = useState<string>(Object.keys(DEFAULT_PROJECT_FILES)[0]);
   const [riskySymbols, setRiskySymbols] = useState<RiskySymbolEntry[]>(DEFAULT_RISKY_SYMBOLS);
@@ -125,6 +233,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
   // Ingestion & drawer state
   const [githubUrl, setGithubUrl] = useState<string>("");
+  const [githubError, setGithubError] = useState<string | null>(null);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
   const [ingesting, setIngesting] = useState<boolean>(false);
   const [showSweSamples, setShowSweSamples] = useState<boolean>(false);
@@ -212,15 +321,41 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     markDirty();
   };
 
-  const handleRunForesight = async () => {
+  const executeForesight = async (runFn: () => Promise<BranchForesightResponsePayload>) => {
     setLoading(true);
     setError(null);
     try {
-      const nonEmptyPatches = patches.filter((p) => p.proposed_diff.trim().length > 0);
-      if (nonEmptyPatches.length === 0) {
-        throw new Error("Enter at least one unified diff before running Foresight.");
+      const res = await runFn();
+      if (result) setPrevSummary(result.summary);
+      setResult(res);
+      setRunCount((c) => c + 1);
+      setDirty(false);
+      setSelectedNodeId(res.summary.recommended_node_id ?? res.tree_nodes[1]?.node_id ?? "s0");
+    } catch (err: unknown) {
+      const status = err instanceof ApiError ? err.status : undefined;
+      setError(formatUserError(err instanceof Error ? err.message : "", status));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunForesight = async () => {
+    setError(null);
+    const nonEmptyPatches = patches.filter((p) => p.proposed_diff.trim().length > 0);
+    if (Object.keys(files).length === 0 || nonEmptyPatches.length === 0) {
+      setError(formatUserError("empty_input"));
+      return;
+    }
+    if (!projectName.startsWith("SWE-bench:")) {
+      const combinedDiff = nonEmptyPatches.map((p) => p.proposed_diff).join("\n");
+      const diffProblem = validateDiffInput(combinedDiff);
+      if (diffProblem) {
+        setError(formatUserError(diffProblem));
+        return;
       }
-      const res = await runBranchForesight({
+    }
+    await executeForesight(() =>
+      runBranchForesight({
         issue_description: issue,
         repo_files: files,
         proposed_diff: nonEmptyPatches[0].proposed_diff,
@@ -235,28 +370,47 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
           delta_hyst: 0.06,
           n_max: 2,
         },
-      });
-      if (result) setPrevSummary(result.summary);
-      setResult(res);
-      setRunCount((c) => c + 1);
-      setDirty(false);
-      setSelectedNodeId(res.summary.recommended_node_id ?? res.tree_nodes[1]?.node_id ?? "s0");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Branching evaluation failed");
-    } finally {
-      setLoading(false);
-    }
+      })
+    );
+  };
+
+  const handleTryExample = async () => {
+    setMode("compare");
+    setProjectName("Handwritten Example (4 .py files)");
+    setIssue(DEFAULT_ISSUE);
+    setFiles(DEFAULT_PROJECT_FILES);
+    setActiveFile("parser/records.py");
+    setRiskySymbols(DEFAULT_RISKY_SYMBOLS);
+    setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: DEFAULT_DIFF }]);
+    setActivePatchIdx(0);
+    setGithubError(null);
+    setIngestStatus(null);
+    await executeForesight(() =>
+      runBranchForesight({
+        issue_description: DEFAULT_ISSUE,
+        repo_files: DEFAULT_PROJECT_FILES,
+        proposed_diff: DEFAULT_DIFF,
+        gating: {
+          delta_veto: deltaVeto,
+          sigma_fork: sigmaFork,
+          token_budget: tokenBudget,
+        },
+        backtrack: {
+          gamma_fail: 0.25,
+          delta_hyst: 0.06,
+          n_max: 2,
+        },
+      })
+    );
   };
 
   const handleGenerateLiveBranches = async () => {
-    if (!apiKey.trim()) {
-      setError("Enter your provider API key to generate 3 live competing LLM branches.");
+    if (!apiKey.trim() || apiKey.trim().length < 8) {
+      setError(formatUserError("bad_byok_key"));
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await generateLiveBranches({
+    await executeForesight(() =>
+      generateLiveBranches({
         provider,
         api_key: apiKey.trim(),
         model: modelName.trim() || undefined,
@@ -267,17 +421,8 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
           sigma_fork: sigmaFork,
           token_budget: tokenBudget,
         },
-      });
-      if (result) setPrevSummary(result.summary);
-      setResult(res);
-      setRunCount((c) => c + 1);
-      setDirty(false);
-      setSelectedNodeId(res.summary.recommended_node_id ?? res.tree_nodes[1]?.node_id ?? "s0");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Live LLM branching failed");
-    } finally {
-      setLoading(false);
-    }
+      })
+    );
   };
 
   // 1. Local Python Folder Upload + Instant Blast-Radius X-Ray via POST /api/index-repo
@@ -342,12 +487,29 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
   // 2. Public GitHub Repo or PR URL Loader + Instant Blast-Radius X-Ray
   const handleLoadGitHub = async () => {
-    if (!githubUrl.trim()) return;
+    const trimmed = githubUrl.trim();
+    if (!trimmed) {
+      setGithubError(formatUserError("empty_url"));
+      return;
+    }
+    let parsedUrl: URL | null = null;
+    try {
+      parsedUrl = new URL(trimmed);
+    } catch {
+      parsedUrl = null;
+    }
+    const host = parsedUrl?.hostname.toLowerCase() ?? "";
+    if (!parsedUrl || (host !== "github.com" && host !== "www.github.com")) {
+      setGithubError(formatUserError("non_github_url"));
+      return;
+    }
+
     setIngesting(true);
+    setGithubError(null);
     setIngestStatus("Indexing public GitHub repository AST in parallel…");
     setError(null);
     try {
-      const data = await loadGitHubProject(githubUrl.trim());
+      const data = await loadGitHubProject(trimmed);
       const keys = Object.keys(data.files).sort();
       setProjectName(
         `${data.repo}${data.pr_number ? ` #${data.pr_number}` : ""} (${data.total_files_indexed} .py)`
@@ -371,7 +533,9 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
       );
       setDirty(true);
     } catch (err: unknown) {
-      setIngestStatus(err instanceof Error ? err.message : "Could not load GitHub project");
+      const status = err instanceof ApiError ? err.status : undefined;
+      setIngestStatus(null);
+      setGithubError(formatUserError(err instanceof Error ? err.message : "", status));
     } finally {
       setIngesting(false);
     }
@@ -513,18 +677,31 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
           aria-label="Public GitHub repository or PR URL"
           type="url"
           className="text-input"
-          style={{ flex: "1 1 220px", minWidth: 200, padding: "6px 9px" }}
+          style={{ flex: "1 1 200px", minWidth: 0, padding: "6px 9px" }}
           placeholder="https://github.com/owner/repo or /pull/123"
           value={githubUrl}
-          onChange={(e) => setGithubUrl(e.target.value)}
+          onChange={(e) => {
+            setGithubUrl(e.target.value);
+            if (githubError) setGithubError(null);
+          }}
         />
         <button
           type="button"
           className="btn-secondary"
-          disabled={ingesting}
+          disabled={ingesting || loading}
           onClick={() => void handleLoadGitHub()}
         >
           {ingesting ? "Indexing…" : "Load PR / Repo"}
+        </button>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={loading || ingesting}
+          title="Load built-in handwritten example (not a recorded run) and evaluate immediately"
+          onClick={() => void handleTryExample()}
+        >
+          Try Example (handwritten)
         </button>
 
         <button
@@ -562,7 +739,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
           type="button"
           className="btn-primary"
           style={{ padding: "7px 16px", fontSize: "0.82rem", marginLeft: "auto" }}
-          disabled={loading}
+          disabled={loading || ingesting}
           onClick={() =>
             void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
           }
@@ -578,6 +755,12 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                 : "Run Foresight"}
           </span>
         </button>
+
+        {githubError && (
+          <div className="error-banner github-error-banner" role="alert" data-testid="github-error">
+            {githubError}
+          </div>
+        )}
       </section>
 
       {showSweSamples && trajectories.length > 0 && (
@@ -604,7 +787,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
       {/* 1b. Instant Blast-Radius X-Ray Strip */}
       {riskySymbols.length > 0 && (
         <section className="xray-strip" data-testid="blast-radius-xray">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span className="field-label" style={{ margin: 0 }}>
               Blast-Radius X-Ray · Top Riskiest Symbols in {projectName}
             </span>
@@ -650,6 +833,18 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
       {/* 2. Centerpiece — Full-Width Live Foresight Branching Tree Canvas */}
       <section className="tree-canvas-panel">
+        {result && (
+          <>
+            <VerdictBox result={result} />
+            <DetailsPanel
+              node={resolvePrimaryNode(result)}
+              deltaVeto={deltaVeto}
+              sigmaFork={sigmaFork}
+              tokenBudget={tokenBudget}
+            />
+          </>
+        )}
+
         {deltaMessage && (
           <div className="delta-bar" data-testid="run-delta-bar" style={{ marginBottom: 12 }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -666,8 +861,8 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
         )}
 
         {error && (
-          <div className="verdict-banner veto" style={{ marginBottom: 12 }}>
-            <span style={{ color: "var(--veto-red)", fontSize: "0.84rem" }}>{error}</span>
+          <div className="error-banner" role="alert" data-testid="run-error">
+            {error}
           </div>
         )}
 
@@ -678,23 +873,42 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
             </p>
             <p style={{ margin: "0 0 16px", color: "var(--pencil-light)", fontSize: "0.84rem" }}>
               {mode === "compare"
-                ? "Click Run Foresight to evaluate real candidate diffs (or deterministic hunk/file ablations) with the import-qualified AST call-graph and 5-model Pre-Commit PRM."
+                ? "Click Try Example (handwritten) for a built-in handwritten example (not a recorded run) or Run Foresight to evaluate your diff."
                 : "Enter your LLM API key below and click Generate & Prune 3 Branches to evaluate 3 live competing diffs."}
             </p>
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() =>
-                void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
-              }
-            >
-              <span className="fremen-dot" />
-              <span>{mode === "compare" ? "Run Foresight" : "Generate & Prune 3 Branches"}</span>
-            </button>
+            <div style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={loading || ingesting}
+                onClick={() =>
+                  void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
+                }
+              >
+                <span className="fremen-dot" />
+                <span>
+                  {loading
+                    ? mode === "byok"
+                      ? "Generating…"
+                      : "Running…"
+                    : mode === "byok"
+                      ? "Generate & Prune 3 Branches"
+                      : "Run Foresight"}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading || ingesting}
+                onClick={() => void handleTryExample()}
+              >
+                Try Example (handwritten)
+              </button>
+            </div>
           </div>
         ) : (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
               <span className="field-label" style={{ margin: 0 }}>
                 Live Real-Diff Foresight Tree ({result.eval_stage ?? "Pre-Commit M_pre"})
               </span>
@@ -765,9 +979,18 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     return (
                       <g
                         key={node.node_id}
-                        className={`tree-branch-group ${isCut ? "tree-branch-veto" : ""}`}
+                        className={`tree-branch-group tree-node-interactive ${isCut ? "tree-branch-veto" : ""}`}
                         transform={`translate(${x}, ${y})`}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${node.branch_label}: ${node.gate_action}, ${Math.round(node.p_pass * 100)}% pass`}
                         onClick={() => setSelectedNodeId(node.node_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedNodeId(node.node_id);
+                          }
+                        }}
                         style={{ cursor: "pointer" }}
                         data-testid={`branch-node-${node.node_id}`}
                       >
@@ -871,7 +1094,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
             {mode === "compare" ? (
               <div className="field-group">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
                   <label htmlFor="diff-editor" className="field-label" style={{ margin: 0 }}>
                     Candidate Unified Diffs ({patches.length}/3)
                   </label>
@@ -998,7 +1221,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
               </button>
 
               {showAdvanced && (
-                <div className="slider-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 8 }}>
+                <div className="slider-grid" style={{ marginTop: 8 }}>
                   <div className="slider-box">
                     <div className="slider-head">
                       <label htmlFor="delta-veto-slider">δ_veto</label>
@@ -1127,7 +1350,9 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     </div>
                   </div>
                   <div className="metric-cell">
-                    <div className="metric-cell-label">V_pre / σ (5-model)</div>
+                    <div className="metric-cell-label" style={{ textTransform: "none" }}>
+                      V_pre / σ (5-model)
+                    </div>
                     <div className="metric-cell-val">
                       {selectedNode.value_pre.toFixed(3)} · ±{selectedNode.sigma.toFixed(3)}
                     </div>
@@ -1151,7 +1376,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
             {/* 5. Tactile Hover-Highlighted Live 2D AST Call-Graph SVG */}
             <div className="metric-cell">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
                 <span className="metric-cell-label" style={{ margin: 0 }}>
                   Live AST Call-Graph ({selectedNode?.call_graph_fan_in ?? result?.call_graph_fan_in ?? 0}{" "}
                   caller files)

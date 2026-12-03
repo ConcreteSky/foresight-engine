@@ -73,22 +73,95 @@ Evaluated on all **1,500 held-out issues** across **725 unseen repositories** us
 
 ---
 
-## 3. Running Closed-Loop Evaluation (Docker Desktop or GitHub Codespaces)
+## 3. Alternative Targets & Replacement Evaluation (Tasks B0–B2)
 
-Docker and LLM API keys are not present in the local build environment, so no closed-loop numbers are reported yet. `scripts/run_closed_loop_eval.py` (with BM25/TF-IDF file retrieval and isolated per-repo Docker `pytest` setup) can be checked and run on any host with Docker Desktop or GitHub Codespaces:
+All evaluations below run strict 10-fold Leave-One-Repo-Out (`GroupKFold` by `repo`) cross-validation on `data/step_features.parquet` (`188,917` steps, `725` repos) with direct target-defining columns removed to prevent label leakage.
 
-- **Dry-run check (no Docker or API key required):**
-  ```bash
-  python scripts/run_closed_loop_eval.py --dry-run
-  ```
-- **Live multi-seed run (3+ seeds per issue, requires Docker + LLM API key):**
-  - Linux/macOS:
-    ```bash
-    export OPENAI_API_KEY=...
-    python scripts/run_closed_loop_eval.py --provider openai --num-issues 12 --seeds 42,43,44 --out artifacts/exp0b_closed_loop.json
-    ```
-  - PowerShell:
-    ```powershell
-    $env:OPENAI_API_KEY=...
-    python scripts/run_closed_loop_eval.py --provider openai --num-issues 12 --seeds 42,43,44 --out artifacts/exp0b_closed_loop.json
-    ```
+### Task B0: `y_unverified_failure` Baseline & Content-Only Masking (`n = 188,917`, `725` repos, `95.03%` base rate)
+- **Label overlap:** `186,949 / 188,917` (`98.96%`) steps satisfy `y_unverified_failure == (1 - y_pass)`; `177,555` (`93.99%`) belong to failed episodes; `145,734` (`77.14%` of all steps; `81.18%` of positive labels) are labeled bad solely via episode outcome (`y_reg == 0` and `ast_parse_ok == 1`).
+- **Deployed 5-seed `TabularPRMEnsemble`:** `0.6970` AUROC, `0.9760` PR-AUC (`+0.0257` over `0.9503` base rate), `1.0000` Recall@90% prec (trivial because base rate `95.03% > 90%`; at the calibrated veto cutoff, veto precision is `98.95%` / `+3.92 pp` lift at `8.81%` recall).
+- **Step+Budget Logistic (`step_frac`, `tokens_rem_frac`):** `0.6692` AUROC, `0.9730` PR-AUC.
+- **3-Feature Logistic (`step_frac`, `source_diff_lines`, `test_diff_ratio`):** `0.6791` AUROC, `0.9746` PR-AUC.
+- **Content-Only Deployed Model** (`TabularPRMEnsemble` with `step_frac` and `tokens_rem_frac` masked to `0`): `0.5598` AUROC (`-0.1373` vs. full), `0.9603` PR-AUC, `98.10%` veto precision (`+3.07 pp` lift).
+
+### Tasks B1/B2: Candidate Target Comparison (10-Fold LORO, Leakage-Checked)
+
+| Candidate Target | Subset (`n` / Repos) | Positives (Base Rate) | Dropped Leaky Cols | Full HGB (AUROC / PR-AUC / Rec@90%) | Content-Only HGB (AUROC / PR-AUC / Rec@90%) | 3-Feat LogReg (AUROC / PR-AUC / Rec@90%) | Step+Budget LogReg (AUROC / PR-AUC / Rec@90%) |
+| :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: |
+| **`y_reg`** (step test regression) | `188,917` / `725` | `970` (`0.51%`) | `None` (`0` cols) | `0.9328` / `0.1294` / `0.00%` | `0.8658` / `0.0934` / `0.00%` | `0.6420` / `0.0074` / `0.00%` | `0.5446` / `0.0053` / `0.00%` |
+| **`y_hygiene_bad`** (`ast_parse_ok == 0` or `ruff_new_errors > 0`) | `188,917` / `725` | `32,868` (`17.40%`) | `ast_parse_ok`, `ruff_new_errors` | `0.9604` / `0.8368` / `38.56%` | `0.9494` / `0.7762` / `17.97%` | `0.7967` / `0.4468` / `0.00%` | `0.6822` / `0.2930` / `0.00%` |
+| **`y_combined_step_bad`** (`y_reg == 1` or `ast_parse_ok == 0` or `ruff_new_errors > 0`) | `188,917` / `725` | `33,789` (`17.89%`) | `ast_parse_ok`, `ruff_new_errors` | `0.9552` / `0.8283` / `37.28%` | `0.9429` / `0.7699` / `17.11%` | `0.7885` / `0.4446` / `0.00%` | `0.6813` / `0.2977` / `0.00%` |
+| **`y_step_pass_delta`** (test-run subset) | `3,587` / `271` | `1,201` (`33.48%`) | `None` (`0` cols) | `0.8237` / `0.7237` / `21.65%` | `0.6870` / `0.4543` / `0.00%` | `0.6386` / `0.4182` / `0.00%` | `0.5093` / `0.3491` / `0.00%` |
+
+### Task B2 Decision: Keep the Current Deployed `0.6970` Model
+None of the four candidate targets met the replacement rule (beating the deployed model's `0.9760` PR-AUC and high-precision recall without circular or trivial proxy gains):
+- **`y_reg`:** Hits `0.00%` recall at `90%` precision (`0.1294` full PR-AUC, `0.0934` content-only PR-AUC) due to the `0.51%` positive rate, so it cannot drive a high-precision veto gate.
+- **`y_hygiene_bad` & `y_combined_step_bad`:** `y_hygiene_bad` accounts for `97.3%` (`32,868 / 33,789`) of `y_combined_step_bad` positives, and both targets measure static syntax (`ast_parse_ok`) and linter (`ruff_new_errors`) outputs that are already available deterministically before commit without needing an ML predictor.
+- **`y_step_pass_delta`:** Covers only `1.9%` (`3,587 / 188,917`) of trajectory steps (steps where tests actually ran) and drops to `0.6870` AUROC / `0.4543` PR-AUC / `0.00%` recall at `90%` precision when `step_frac` and `tokens_rem_frac` are removed.
+
+---
+
+## 4. Running Closed-Loop Evaluation (Task C3 — GitHub Codespaces & Docker Desktop Runbook)
+
+Docker and LLM API keys are not present in the local build environment, so no closed-loop numbers are reported yet. `scripts/run_closed_loop_eval.py` (with BM25/TF-IDF file retrieval and isolated per-repo Docker `pytest` setup) can be run on **GitHub Codespaces** or **Docker Desktop**.
+
+### Prerequisites & Cost / Runtime Expectations
+- **API key (one of):** `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY`.
+- **Expected cost:** `~$0.50–$2.00` total on `gpt-4o-mini` or `gemini-2.0-flash`, enforced by a hard `--max-cost-usd 5.0` cap.
+- **Expected duration:** `~30–60 min` for `12` issues × `3` seeds (`36` episodes).
+
+### Option A: GitHub Codespaces (Linux container with Docker-in-Docker)
+1. Open the repository in GitHub Codespaces (choose at least a 4-core machine with Docker enabled) and verify Docker is running:
+   ```bash
+   docker info
+   pip install -e ".[dev]"
+   ```
+2. Run the dry-run check (no Docker images or API key required):
+   ```bash
+   python scripts/run_closed_loop_eval.py --dry-run
+   ```
+3. Set your LLM provider API key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY`):
+   ```bash
+   export OPENAI_API_KEY="sk-..."
+   # or: export GEMINI_API_KEY="..."
+   # or: export GROQ_API_KEY="..."
+   ```
+4. Launch the live multi-seed run (`--provider openai` / `gemini` / `groq`):
+   ```bash
+   python scripts/run_closed_loop_eval.py \
+     --provider openai \
+     --num-issues 12 \
+     --seeds 42,43,44 \
+     --max-cost-usd 5.0 \
+     --temperature 0.0 \
+     --log-dir artifacts/closed_loop \
+     --out artifacts/exp0b_closed_loop.json
+   ```
+
+### Option B: Docker Desktop (Windows PowerShell or macOS/Linux)
+1. Start **Docker Desktop** and confirm the daemon is responsive (`docker info`).
+2. Run the dry-run check:
+   ```powershell
+   python scripts/run_closed_loop_eval.py --dry-run
+   ```
+3. Set your API key in PowerShell (`OPENAI_API_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY`):
+   ```powershell
+   $env:OPENAI_API_KEY = "sk-..."
+   # or: $env:GEMINI_API_KEY = "..."
+   # or: $env:GROQ_API_KEY = "..."
+   ```
+4. Launch the live multi-seed run:
+   ```powershell
+   python scripts/run_closed_loop_eval.py `
+     --provider openai `
+     --num-issues 12 `
+     --seeds 42,43,44 `
+     --max-cost-usd 5.0 `
+     --temperature 0.0 `
+     --log-dir artifacts/closed_loop `
+     --out artifacts/exp0b_closed_loop.json
+   ```
+
+### Resuming or Overwriting Interrupted Runs
+- **Resume automatically:** If a run stops early (timeout, network drop, or `--max-cost-usd 5.0` stop), re-run the exact same command. Finished `(instance_id, seed)` logs under `artifacts/closed_loop/` are skipped automatically.
+- **Start fresh:** Pass `--no-resume` to overwrite existing per-episode logs in `artifacts/closed_loop/`.

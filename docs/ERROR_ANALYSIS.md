@@ -271,9 +271,18 @@ Computed strictly from **188,917** real Leave-Repos-Out (LORO) out-of-fold step 
 
 ---
 
-## 6. Step-Level Label Inheritance
+## 6. Step-Level Label Inheritance & Feature-Masking Audit (Task B0)
 
-`y_pass` (and therefore `y_unverified_failure`) inherits the episode's final outcome: `177,555 / 188,917` steps (`93.99%`) belong to failed episodes, and `145,734 / 188,917` steps (`77.14%`) are labeled `y_unverified_failure = 1` solely because their episode failed at the end (with `y_reg == 0` and `ast_parse_ok == 1`). As a result, good early steps in failed runs are labeled bad. As a separate diagnostic experiment (without replacing the current target), predicting actual step-level test regression (`y_reg == 1`, `n = 970` positive steps) from `PRE_COMMIT_SCALAR_COLS` with logistic regression under the same 10-fold LORO setup achieves `0.9024` AUROC.
+| Model (`y_unverified_failure`, 10-Fold LORO, `n = 188,917` / `725` repos) | AUROC | PR-AUC | Lift vs. `0.9503` Base | Recall@90% Prec | Veto Precision (Calibrated Cutoff) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Deployed 5-seed `TabularPRMEnsemble`** (15 features) | **`0.6970`** | **`0.9760`** | `+0.0257` | `1.0000` (trivial\*) | **`98.95%`** (`+3.92 pp`, `8.81%` recall) |
+| **Step+Budget Logistic** (`step_frac`, `tokens_rem_frac`) | `0.6692` | `0.9730` | `+0.0227` | `1.0000` (trivial\*) | — |
+| **3-Feature Logistic** (`step_frac`, `source_diff_lines`, `test_diff_ratio`) | `0.6791` | `0.9746` | `+0.0243` | `1.0000` (trivial\*) | — |
+| **Content-Only Deployed Model** (`step_frac`, `tokens_rem_frac` masked to `0`) | **`0.5598`** (`-0.1373`) | `0.9603` | `+0.0100` | `1.0000` (trivial\*) | `98.10%` (`+3.07 pp`) |
+
+\*`Recall@90% Prec` is trivially `1.0000` because the `y_unverified_failure` base rate (`95.03%`, `179,523 / 188,917`) already exceeds `90%`.
+
+Across the `188,917` steps (`725` repositories), `186,949` steps (`98.96%`) satisfy `y_unverified_failure == (1 - y_pass)`, and `177,555` steps (`93.99%`) belong to failed episodes. A total of `145,734` steps (`77.14%` of all steps; `81.18%` of positive `y_unverified_failure` labels) are labeled bad solely because their episode failed at the end, even though `y_reg == 0` and `ast_parse_ok == 1` at that step. Because most step labels are inherited from episode outcomes, a two-feature logistic regression on `step_frac` and `tokens_rem_frac` alone reaches `0.6692` AUROC (`0.9730` PR-AUC), and adding `source_diff_lines` and `test_diff_ratio` in the 3-feature logistic baseline reaches `0.6791` AUROC (`0.9746` PR-AUC). When `step_frac` and `tokens_rem_frac` are masked out to zero in the deployed 5-seed `TabularPRMEnsemble`, AUROC drops by `-0.1373` from `0.6970` to `0.5598` (`0.9603` PR-AUC). At the calibrated veto cutoff, the full deployed ensemble achieves `98.95%` precision (`+3.92 pp` over the `95.03%` base rate) at `8.81%` recall, while the content-only masked ensemble drops to `98.10%` veto precision (`+3.07 pp`). On the alternative step-level regression target (`y_reg == 1`, `970` positives, `0.51%` base rate), a leakage-checked 10-fold LORO `HistGradientBoosting` classifier reaches `0.9328` AUROC (`0.8658` content-only; `0.6420` 3-feature logistic), but achieves only `0.1294` PR-AUC and `0.00%` recall at `90%` precision (see [BENCHMARKS.md](BENCHMARKS.md) for the full Task B1/B2 target evaluation).
 
 ---
 

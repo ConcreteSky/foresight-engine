@@ -19,14 +19,15 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Mapping, NoReturn
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from foresight.ast_graph import ASTCallGraph
+from foresight.ast_graph import ASTCallGraph, parse_python_file_summary
 from foresight.config import BacktrackConfig, GatingConfig
+from foresight.explain import explain_decision
 from foresight.features import (
     MAX_STEP_BUDGET,
     compute_issue_symbol_cosine,
@@ -88,6 +89,57 @@ def _safe_github_urlopen(req: urllib.request.Request, *, timeout: float) -> Any:
 def _validate_github_slug(owner: str, repo: str) -> None:
     if owner in {".", ".."} or repo in {".", ".."} or ".." in owner or ".." in repo:
         raise HTTPException(status_code=422, detail="Invalid GitHub repository owner or name.")
+
+
+def _raise_github_fetch_error(
+    exc: Exception, *, target_label: str, fallback_action: str
+) -> NoReturn:
+    """Translate GitHub HTTP/network errors into safe human-readable 422 responses."""
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in {403, 429}:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"GitHub rate limit exceeded (HTTP {exc.code}) while fetching {target_label}. "
+                    f"Wait a moment and retry, or {fallback_action}."
+                ),
+            ) from None
+        if exc.code == 404:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"GitHub {target_label} was not found or belongs to a private or nonexistent repository "
+                    f"(HTTP 404). Check the URL, or {fallback_action}."
+                ),
+            ) from None
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"GitHub returned HTTP {exc.code} while fetching {target_label}. "
+                f"Please {fallback_action}."
+            ),
+        ) from None
+    raise HTTPException(
+        status_code=422,
+        detail=(
+            f"Timed out or could not reach GitHub while fetching {target_label}. "
+            f"Please {fallback_action}."
+        ),
+    ) from None
+
+
+def _broken_python_files(updates: Mapping[str, str | None], ast_parse_ok: int) -> list[str]:
+    """Return sorted relative paths of modified Python files that fail ast.parse()."""
+    if ast_parse_ok != 0:
+        return []
+    broken: list[str] = []
+    for raw_path, source in updates.items():
+        rel = raw_path.replace("\\", "/").lstrip("./")
+        if not rel.endswith(".py") or source is None:
+            continue
+        if not parse_python_file_summary(rel, source).parse_ok:
+            broken.append(rel)
+    return sorted(set(broken))
 
 
 def _resolve_artifacts_dir() -> Path:
@@ -424,6 +476,7 @@ class EvaluateResponse(BaseModel):
     modified_files: list[str]
     caller_edges: list[dict[str, str]]
     reason: str
+    explanation: list[str]
     backtrack_preview: str | None = None
 
 
@@ -973,6 +1026,20 @@ def create_app() -> FastAPI:
             k.replace("\\", "/").lstrip("./") for k in effective_updates.keys()
         } | set(diff_metrics.source_files)
         caller_edges = _extract_caller_edges(graph, modified_paths, blast.touched_symbols)
+        broken_files = _broken_python_files(effective_updates, blast.ast_parse_ok)
+        explanation = explain_decision(
+            rec,
+            {
+                "p_pass": pred.p_pass,
+                "p_reg": pred.p_reg,
+                "sigma": pred.sigma,
+                "value": pred.value,
+            },
+            gate.action,
+            broken_files=broken_files,
+            delta_veto=gcfg.delta_veto,
+            sigma_fork=gcfg.sigma_fork,
+        )
 
         bt_preview: str | None = None
         if gate.action == "VETO":
@@ -1011,6 +1078,7 @@ def create_app() -> FastAPI:
             modified_files=sorted(modified_paths),
             caller_edges=caller_edges,
             reason=gate.reason,
+            explanation=explanation,
             backtrack_preview=bt_preview,
         )
 
@@ -1185,13 +1253,11 @@ def create_app() -> FastAPI:
             with _safe_github_urlopen(http_req, timeout=5.0) as resp:
                 raw = resp.read(_MAX_PAYLOAD_BYTES + 1)
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "Could not fetch PR diff from GitHub (private, rate-limited, or timed out). "
-                    "Please paste the unified diff directly into the editor."
-                ),
-            ) from exc
+            _raise_github_fetch_error(
+                exc,
+                target_label=f"PR #{pr_num} in {owner}/{repo}",
+                fallback_action="paste the unified diff directly into the editor",
+            )
 
         truncated = len(raw) > _MAX_PAYLOAD_BYTES
         diff_text = raw[:_MAX_PAYLOAD_BYTES].decode("utf-8", errors="ignore")
@@ -1241,7 +1307,15 @@ def create_app() -> FastAPI:
                     diff_text = resp.read(200 * 1024).decode("utf-8", errors="ignore")
                 dm = split_source_and_test_diff(diff_text)
                 priority_paths = [p for p in (*dm.source_files, *dm.test_files) if p.endswith(".py")]
-            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            except urllib.error.HTTPError as exc:
+                if exc.code in {403, 404, 429}:
+                    _raise_github_fetch_error(
+                        exc,
+                        target_label=f"PR #{pr_num} in {owner}/{repo}",
+                        fallback_action="drag-and-drop or select your local Python project folder instead",
+                    )
+                diff_text = ""
+            except (urllib.error.URLError, TimeoutError):
                 diff_text = ""
 
         # Fetch repo file tree (recursive) via GitHub public REST API
@@ -1252,13 +1326,11 @@ def create_app() -> FastAPI:
             ) as resp:
                 tree_data = json.loads(resp.read(1024 * 1024).decode("utf-8", errors="ignore"))
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "GitHub API rate-limited or repository is private/unreachable. "
-                    "Drag-and-drop or select your local Python project folder instead."
-                ),
-            ) from exc
+            _raise_github_fetch_error(
+                exc,
+                target_label=f"repository {owner}/{repo}",
+                fallback_action="drag-and-drop or select your local Python project folder instead",
+            )
 
         all_py = [
             item["path"]
@@ -1389,6 +1461,18 @@ def create_app() -> FastAPI:
             "issue_symbol_cosine": 0.0,
         }
         s0_pred = m_pre.predict_one(s0_rec)
+        s0_explanation = explain_decision(
+            s0_rec,
+            {
+                "p_pass": s0_pred.p_pass,
+                "p_reg": s0_pred.p_reg,
+                "sigma": s0_pred.sigma,
+                "value": s0_pred.value,
+            },
+            "BASE",
+            delta_veto=gcfg.delta_veto,
+            sigma_fork=gcfg.sigma_fork,
+        )
 
         tree_nodes: list[dict[str, Any]] = [
             {
@@ -1425,6 +1509,7 @@ def create_app() -> FastAPI:
                 "caller_edges": [],
                 "unified_diff": "",
                 "reason": "Clean repository base state before edits.",
+                "explanation": s0_explanation,
                 "backtrack_summary": None,
             }
         ]
@@ -1534,6 +1619,20 @@ def create_app() -> FastAPI:
                 if modified_paths
                 else f"Apply {label}"
             )
+            cand_broken = _broken_python_files(raw_updates, blast.ast_parse_ok)
+            cand_explanation = explain_decision(
+                pre_rec,
+                {
+                    "p_pass": pre_pred.p_pass,
+                    "p_reg": pre_pred.p_reg,
+                    "sigma": pre_pred.sigma,
+                    "value": pre_pred.value,
+                },
+                gate.action,
+                broken_files=cand_broken,
+                delta_veto=gcfg.delta_veto,
+                sigma_fork=gcfg.sigma_fork,
+            )
             node_out = {
                 "node_id": node_id,
                 "branch_id": branch_id,
@@ -1568,6 +1667,7 @@ def create_app() -> FastAPI:
                 "caller_edges": caller_edges,
                 "unified_diff": cand_diff,
                 "reason": f"[Pre-Commit M_pre] {gate.reason}",
+                "explanation": cand_explanation,
                 "backtrack_summary": bt_sum,
             }
             tree_nodes.append(node_out)
@@ -1630,6 +1730,20 @@ def create_app() -> FastAPI:
                 else ("blind_spot" if c_gate.action == "FORK" else "passing_path")
             )
             c_id = f"custom_{idx_c}"
+            c_broken = _broken_python_files(c_upd, c_blast.ast_parse_ok)
+            c_explanation = explain_decision(
+                c_rec,
+                {
+                    "p_pass": c_pred.p_pass,
+                    "p_reg": c_pred.p_reg,
+                    "sigma": c_pred.sigma,
+                    "value": c_pred.value,
+                },
+                c_gate.action,
+                broken_files=c_broken,
+                delta_veto=gcfg.delta_veto,
+                sigma_fork=gcfg.sigma_fork,
+            )
             tree_nodes.append(
                 {
                     "node_id": c_id,
@@ -1665,6 +1779,7 @@ def create_app() -> FastAPI:
                     "caller_edges": c_edges,
                     "unified_diff": custom.proposed_diff,
                     "reason": f"[Pre-Commit M_pre] {c_gate.reason}",
+                    "explanation": c_explanation,
                     "backtrack_summary": None,
                 }
             )
@@ -1690,6 +1805,10 @@ def create_app() -> FastAPI:
             "impacted_files": primary["impacted_files"],
             "modified_files": primary["modified_files"],
             "caller_edges": primary["caller_edges"],
+            "verdict": {
+                "decision": primary["gate_action"],
+                "explanation": primary["explanation"],
+            },
             "branches": branch_nodes,
             "tree_nodes": tree_nodes,
             "tree_edges": tree_edges,

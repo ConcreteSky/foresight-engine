@@ -42,6 +42,21 @@ def test_cli_eval_step_json(tmp_path: Path, capsys) -> None:
     assert out["ast_parse_ok"] == 1
     assert out["source_diff_lines"] == 2
     assert out["test_diff_lines"] == 0
+    assert isinstance(out["explanation"], list)
+    assert len(out["explanation"]) >= 1
+    assert all(isinstance(s, str) and s.strip() for s in out["explanation"])
+
+    # Deterministic repeat + plain-text mode includes explanation sentences
+    rc2 = cli_main(["eval-step", "--diff", str(diff_file), "--repo-dir", str(repo), "--json"])
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["explanation"] == out["explanation"]
+
+    rc_plain = cli_main(["eval-step", "--diff", str(diff_file), "--repo-dir", str(repo)])
+    assert rc_plain == 0
+    plain_stdout = capsys.readouterr().out
+    for sentence in out["explanation"]:
+        assert sentence in plain_stdout
 
 
 def test_cli_eval_step_applies_diff_and_uses_real_features(tmp_path: Path, capsys) -> None:
@@ -86,6 +101,8 @@ def test_cli_eval_step_applies_diff_and_uses_real_features(tmp_path: Path, capsy
     out_bad = json.loads(capsys.readouterr().out)
     assert out_bad["ast_parse_ok"] == 0
     assert out_bad["ruff_new_errors"] >= 1
+    assert isinstance(out_bad["explanation"], list) and out_bad["explanation"]
+    assert any("no longer parses" in s for s in out_bad["explanation"])
 
     # 3. Valid diff + new test file + --issue-text + --step-idx + .json PRM bundle
     good_diff = tmp_path / "good.diff"
@@ -279,6 +296,8 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
     assert res_clean.call_graph_fan_in == 1
     assert len(res_clean.member_values) == 5
     assert any(e["source"] == "pkg/service.py" for e in res_clean.caller_edges)
+    assert isinstance(res_clean.explanation, list) and 1 <= len(res_clean.explanation) <= 3
+    assert eval_ep(clean_req).explanation == res_clean.explanation
 
     # 2. Broken syntax -> graceful ast_parse_ok == 0 without crashing
     bad_req = EvaluateRequest(
@@ -288,6 +307,8 @@ def test_post_evaluate_and_simulate_step_with_real_prm() -> None:
     )
     res_bad = eval_ep(bad_req)
     assert res_bad.ast_parse_ok == 0
+    assert isinstance(res_bad.explanation, list) and res_bad.explanation
+    assert any("no longer parses" in s for s in res_bad.explanation)
 
     # 3. Payload size limit (> 400 KB) raises HTTP 413
     huge_req = EvaluateRequest(
@@ -411,6 +432,10 @@ def test_post_branch_foresight_real_mode_a_and_github_ssrf_guard() -> None:
     assert res_single["call_graph_fan_in"] == 2
     assert len(res_single["branches"]) == 1
     assert res_single["branches"][0]["unified_diff"].strip() == single_hunk_diff.strip()
+    assert isinstance(res_single["branches"][0]["explanation"], list)
+    assert 1 <= len(res_single["branches"][0]["explanation"]) <= 3
+    assert res_single["verdict"]["decision"] == res_single["branches"][0]["gate_action"]
+    assert res_single["verdict"]["explanation"] == res_single["branches"][0]["explanation"]
 
     # 2. Multi-file diff (source + test) -> deterministic real hunk/file ablation builds real branches
     res_ablation = branch_ep(
@@ -424,6 +449,31 @@ def test_post_branch_foresight_real_mode_a_and_github_ssrf_guard() -> None:
     assert len(res_ablation["branches"]) >= 2
     assert all(b["eval_stage"] == "Pre-Commit M_pre" for b in res_ablation["branches"])
     assert all(b["unified_diff"].strip() for b in res_ablation["branches"])
+    assert all(
+        isinstance(b["explanation"], list) and 1 <= len(b["explanation"]) <= 3
+        for b in res_ablation["branches"]
+    )
+
+    # 2b. Syntax-error diff in branch-foresight -> explanation mentions 'no longer parses'
+    broken_diff = (
+        "diff --git a/core.py b/core.py\n"
+        "--- a/core.py\n"
+        "+++ b/core.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        "-def parse_record(raw: str) -> dict:\n"
+        "+def parse_record(raw: str -> dict:\n"
+        "     return {'raw': raw.strip()}\n"
+    )
+    res_broken_branch = branch_ep(
+        BranchForesightRequest(
+            issue_description="Broken syntax",
+            repo_files=repo_files,
+            proposed_diff=broken_diff,
+            gating=GatingInput(delta_veto=0.25, sigma_fork=0.45, token_budget=40000),
+        )
+    )
+    assert any("no longer parses" in s for s in res_broken_branch["branches"][0]["explanation"])
+    assert any("no longer parses" in s for s in res_broken_branch["verdict"]["explanation"])
 
     # 3. Explicit multi-candidate comparison + threshold sensitivity
     res_loose = branch_ep(
@@ -615,3 +665,58 @@ def test_post_index_repo_top_risky_symbols_and_limit() -> None:
     with pytest.raises(HTTPException) as exc:
         idx_ep(IndexRepoRequest(repo_files={"big.py": "x = 1\n" * 90000}))
     assert exc.value.status_code == 413
+
+
+def test_github_fetch_error_messages_are_human_readable(monkeypatch) -> None:
+    """Verify 403/429 rate limits and 404 missing/private errors return clean messages without tracebacks."""
+    import io
+    import urllib.error
+    import urllib.request
+
+    import pytest
+    from fastapi import HTTPException
+
+    from foresight.api import FetchPRDiffRequest, LoadGitHubProjectRequest
+
+    app = create_app()
+    fetch_ep = _get_route_endpoint(app, "/api/fetch-pr-diff")
+    load_ep = _get_route_endpoint(app, "/api/load-github-project")
+
+    for status_code in (403, 429):
+        def _raise_rate_limit(req: urllib.request.Request, *, timeout: float = 5.0, code=status_code):
+            raise urllib.error.HTTPError(
+                req.full_url, code, "Rate limit", {}, io.BytesIO(b"rate limit")
+            )
+
+        monkeypatch.setattr("foresight.api._safe_github_urlopen", _raise_rate_limit)
+        with pytest.raises(HTTPException) as pr_exc:
+            fetch_ep(FetchPRDiffRequest(pr_url="https://github.com/octocat/hello-world/pull/1"))
+        assert pr_exc.value.status_code == 422
+        assert "github rate limit" in pr_exc.value.detail.lower()
+        assert "traceback" not in pr_exc.value.detail.lower()
+
+        with pytest.raises(HTTPException) as repo_exc:
+            load_ep(LoadGitHubProjectRequest(url="https://github.com/octocat/hello-world"))
+        assert repo_exc.value.status_code == 422
+        assert "github rate limit" in repo_exc.value.detail.lower()
+        assert "traceback" not in repo_exc.value.detail.lower()
+
+    def _raise_404(req: urllib.request.Request, *, timeout: float = 5.0):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"not found"))
+
+    monkeypatch.setattr("foresight.api._safe_github_urlopen", _raise_404)
+    with pytest.raises(HTTPException) as pr_404:
+        fetch_ep(FetchPRDiffRequest(pr_url="https://github.com/octocat/hello-world/pull/999"))
+    assert pr_404.value.status_code == 422
+    detail_pr = pr_404.value.detail.lower()
+    assert "private" in detail_pr or "nonexistent" in detail_pr
+    assert "pr" in detail_pr
+    assert "traceback" not in detail_pr
+
+    with pytest.raises(HTTPException) as repo_404:
+        load_ep(LoadGitHubProjectRequest(url="https://github.com/octocat/missing-repo"))
+    assert repo_404.value.status_code == 422
+    detail_repo = repo_404.value.detail.lower()
+    assert "private" in detail_repo or "nonexistent" in detail_repo
+    assert "repository" in detail_repo or "repo" in detail_repo
+    assert "traceback" not in detail_repo

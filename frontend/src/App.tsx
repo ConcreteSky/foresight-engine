@@ -173,7 +173,7 @@ export default function App() {
         </div>
       </header>
 
-      {showStartHint && (
+      {showStartHint && tab === "live" && (
         <div className="first-run-bar" role="status" data-testid="first-run-bar">
           <div className="first-run-bar-inner">
             <span>
@@ -194,7 +194,7 @@ export default function App() {
       )}
 
       <main className="app-main">
-        {tab === "live" && (
+        <div style={{ display: tab === "live" ? undefined : "none" }}>
           <LiveSandbox
             trajectories={trajectories}
             calibratedThresholds={
@@ -206,7 +206,7 @@ export default function App() {
                 : null
             }
           />
-        )}
+        </div>
 
         {tab === "replays" && (
           <div>
@@ -215,15 +215,15 @@ export default function App() {
             {!loading && !error && currentTree && (
               <>
                 <div className="controls-bar">
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <label htmlFor="issue-select" className="field-label" style={{ margin: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 240px", minWidth: 0 }}>
+                    <label htmlFor="issue-select" className="field-label" style={{ margin: 0, whiteSpace: "nowrap" }}>
                       Held-Out Bug
                     </label>
                     <select
                       id="issue-select"
                       value={selectedIssueIdx}
                       onChange={(e) => handleIssueChange(Number(e.target.value))}
-                      style={{ width: "auto", minWidth: 260 }}
+                      style={{ width: "100%", maxWidth: 360, minWidth: 0 }}
                     >
                       {trajectories.map((t, i) => (
                         <option key={t.instance_id} value={i}>
@@ -233,7 +233,7 @@ export default function App() {
                     </select>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 260 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 220px", minWidth: 0 }}>
                     <label htmlFor="step-scrubber" className="field-label" style={{ margin: 0, whiteSpace: "nowrap" }}>
                       Step 1 → {stepLimit + 1}
                     </label>

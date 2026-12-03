@@ -173,33 +173,35 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               (cap {(benchmarks.token_budget ?? 40000).toLocaleString()} tok)
             </span>
           </h3>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Policy</th>
-                <th>Clean-Pass</th>
-                <th>Regression</th>
-                <th>Mean Steps</th>
-                <th>Mean Tokens</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(fourWay).map(([key, s]) => (
-                <tr key={key} className={key === "foresight_tree_search" ? "highlight" : ""}>
-                  <td>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                      {key === "foresight_tree_search" && <span className="fremen-dot" />}
-                      {POLICY_LABELS[key] ?? key}
-                    </span>
-                  </td>
-                  <td className="mono">{(s.clean_pass_rate * 100).toFixed(2)}%</td>
-                  <td className="mono">{(s.regression_rate * 100).toFixed(2)}%</td>
-                  <td className="mono">{s.mean_steps.toFixed(2)}</td>
-                  <td className="mono">{Math.round(s.mean_tokens_used).toLocaleString()}</td>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Policy</th>
+                  <th>Clean-Pass</th>
+                  <th>Regression</th>
+                  <th>Mean Steps</th>
+                  <th>Mean Tokens</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {Object.entries(fourWay).map(([key, s]) => (
+                  <tr key={key} className={key === "foresight_tree_search" ? "highlight" : ""}>
+                    <td>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                        {key === "foresight_tree_search" && <span className="fremen-dot" />}
+                        {POLICY_LABELS[key] ?? key}
+                      </span>
+                    </td>
+                    <td className="mono">{(s.clean_pass_rate * 100).toFixed(2)}%</td>
+                    <td className="mono">{(s.regression_rate * 100).toFixed(2)}%</td>
+                    <td className="mono">{s.mean_steps.toFixed(2)}</td>
+                    <td className="mono">{Math.round(s.mean_tokens_used).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <p style={{ margin: "10px 0 0", fontSize: "0.76rem", color: "var(--pencil-mid)" }}>
             Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent&apos;s subsequent steps would change after a veto or backtrack.
@@ -210,36 +212,38 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ benchmarks, load
               <div className="field-label" style={{ marginBottom: 6 }}>
                 Paired Bootstrap Δ (B = {benchmarks.bootstrap_ci.n_resamples.toLocaleString()}, N = {benchmarks.bootstrap_ci.num_issues})
               </div>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Comparison</th>
-                    <th>Clean-Pass Δ (95% CI, p)</th>
-                    <th>Regression Δ (95% CI, p)</th>
-                    <th>Tokens Δ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(benchmarks.bootstrap_ci.paired_deltas).map(([pair, d]) => (
-                    <tr key={pair}>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>{formatPairedDeltaLabel(pair)}</td>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>
-                        {(d.clean_pass.delta * 100 >= 0 ? "+" : "")}
-                        {(d.clean_pass.delta * 100).toFixed(2)}pp [{(d.clean_pass.ci95[0] * 100).toFixed(2)}, {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (p={d.clean_pass.p_value.toFixed(3)})
-                      </td>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>
-                        {(d.regression.delta * 100 >= 0 ? "+" : "")}
-                        {(d.regression.delta * 100).toFixed(2)}pp [{(d.regression.ci95[0] * 100).toFixed(2)}, {(d.regression.ci95[1] * 100).toFixed(2)}] (p={d.regression.p_value.toFixed(3)})
-                      </td>
-                      <td className="mono" style={{ fontSize: "0.72rem" }}>
-                        {d.mean_tokens
-                          ? `${d.mean_tokens.delta >= 0 ? "+" : ""}${Math.round(d.mean_tokens.delta).toLocaleString()}`
-                          : `${d.mean_steps.delta >= 0 ? "+" : ""}${d.mean_steps.delta.toFixed(1)} steps`}
-                      </td>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Comparison</th>
+                      <th>Clean-Pass Δ (95% CI, p)</th>
+                      <th>Regression Δ (95% CI, p)</th>
+                      <th>Tokens Δ</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {Object.entries(benchmarks.bootstrap_ci.paired_deltas).map(([pair, d]) => (
+                      <tr key={pair}>
+                        <td className="mono" style={{ fontSize: "0.72rem" }}>{formatPairedDeltaLabel(pair)}</td>
+                        <td className="mono" style={{ fontSize: "0.72rem" }}>
+                          {(d.clean_pass.delta * 100 >= 0 ? "+" : "")}
+                          {(d.clean_pass.delta * 100).toFixed(2)}pp [{(d.clean_pass.ci95[0] * 100).toFixed(2)}, {(d.clean_pass.ci95[1] * 100).toFixed(2)}] (p={d.clean_pass.p_value.toFixed(3)})
+                        </td>
+                        <td className="mono" style={{ fontSize: "0.72rem" }}>
+                          {(d.regression.delta * 100 >= 0 ? "+" : "")}
+                          {(d.regression.delta * 100).toFixed(2)}pp [{(d.regression.ci95[0] * 100).toFixed(2)}, {(d.regression.ci95[1] * 100).toFixed(2)}] (p={d.regression.p_value.toFixed(3)})
+                        </td>
+                        <td className="mono" style={{ fontSize: "0.72rem" }}>
+                          {d.mean_tokens
+                            ? `${d.mean_tokens.delta >= 0 ? "+" : ""}${Math.round(d.mean_tokens.delta).toLocaleString()}`
+                            : `${d.mean_steps.delta >= 0 ? "+" : ""}${d.mean_steps.delta.toFixed(1)} steps`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
