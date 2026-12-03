@@ -227,6 +227,8 @@ a:hover {
 }
 
 .app-main {
+  position: relative;
+  z-index: 2;
   max-width: 1280px;
   margin: 0 auto;
   padding: 24px 24px 48px;
