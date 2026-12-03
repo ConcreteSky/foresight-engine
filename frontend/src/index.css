@@ -729,6 +729,92 @@ input[type="range"]::-moz-range-thumb {
   line-height: 1.5;
 }
 
+.horizon-panel {
+  margin-bottom: 16px;
+}
+
+.horizon-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.horizon-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 0.75rem;
+  color: var(--pencil-light);
+}
+
+.horizon-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+}
+
+.horizon-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  background: #232428;
+  border: 1px solid var(--pencil-faint);
+  border-radius: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pencil-line) var(--bg-page);
+}
+
+.horizon-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+
+.horizon-scroll::-webkit-scrollbar-track {
+  background: var(--bg-page);
+}
+
+.horizon-scroll::-webkit-scrollbar-thumb {
+  background: var(--pencil-line);
+  border-radius: 4px;
+}
+
+.horizon-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--pencil-mid);
+}
+
+.selected-step-card {
+  margin-top: 12px;
+  padding: 12px 16px;
+  background: var(--bg-page);
+  border: 1px solid var(--pencil-faint);
+  border-radius: 2px;
+}
+
+.selected-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.selected-step-details {
+  margin-top: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--pencil-faint);
+  border-radius: 2px;
+}
+
+.selected-step-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
 /* Benchmarks */
 .bench-intro {
   margin: 0 0 16px;

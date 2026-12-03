@@ -927,13 +927,58 @@ describe("Agent Replays Tab", () => {
     stubDefaultFetch();
   });
 
-  it("renders Without/With Foresight cards leading with tokens, non-commit-only list with collapsed diffs, empty-case message, and no SVG tree/slider", async () => {
+  it("renders branching tree SVG, interactive Selected Step card, Without/With Foresight cards, non-commit-only list with collapsed diffs, and all-commit message", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /Agent Replays/ }));
 
     await waitFor(() => {
       expect(screen.getByLabelText("Recorded run, not a live agent")).toBeInTheDocument();
     });
+
+    // Branching tree SVG renders with plain-English legend and no step slider
+    const treeSvg = screen.getByRole("img", { name: "Recorded Rollout Branching Tree" });
+    expect(treeSvg).toBeInTheDocument();
+    expect(within(treeSvg as unknown as HTMLElement).getByText("Issue Start")).toBeInTheDocument();
+    expect(screen.getByText("Resolved path")).toBeInTheDocument();
+    expect(screen.getByText("Forked")).toBeInTheDocument();
+    expect(screen.getByText("Vetoed")).toBeInTheDocument();
+    expect(screen.getByText("Commit")).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+
+    // Clicking a branch node updates the Selected Step card with plain-English explanation and collapsed diff/scores
+    const selectedStepCard = screen.getByTestId("selected-step-card");
+    fireEvent.click(screen.getByTestId("tree-node-r1__s1"));
+    expect(within(selectedStepCard).getByText("Step 2")).toBeInTheDocument();
+    expect(within(selectedStepCard).getByText("VETO")).toBeInTheDocument();
+    expect(
+      within(selectedStepCard).getByText(
+        "Large unverified edit touches 12 caller files with no tests."
+      )
+    ).toBeInTheDocument();
+
+    const selectedDiffDetails = within(selectedStepCard)
+      .getByText("Show diff")
+      .closest("details") as HTMLDetailsElement;
+    expect(selectedDiffDetails.open).toBe(false);
+    const selectedScoresDetails = within(selectedStepCard)
+      .getByText("Scores")
+      .closest("details") as HTMLDetailsElement;
+    expect(selectedScoresDetails.open).toBe(false);
+    fireEvent.click(within(selectedStepCard).getByText("Scores"));
+    expect(selectedScoresDetails.open).toBe(true);
+    expect(within(selectedScoresDetails).getByText("18.0%")).toBeInTheDocument();
+    expect(within(selectedScoresDetails).getByText("72.0%")).toBeInTheDocument();
+    expect(within(selectedScoresDetails).getByText("0.0090")).toBeInTheDocument();
+
+    // Keyboard selection via Enter selects the FORK node
+    fireEvent.keyDown(screen.getByTestId("tree-node-r1__s2"), { key: "Enter" });
+    expect(within(selectedStepCard).getByText("Step 3")).toBeInTheDocument();
+    expect(within(selectedStepCard).getByText("FORK")).toBeInTheDocument();
+    expect(
+      within(selectedStepCard).getByText(
+        "Ensemble uncertainty exceeds fork threshold; exploring alternative."
+      )
+    ).toBeInTheDocument();
 
     // Side-by-side comparison cards leading with tokens
     const withoutCard = screen.getByRole("heading", { name: "Without Foresight" }).closest("section")!;
@@ -978,22 +1023,14 @@ describe("Agent Replays Tab", () => {
     expect(firstDiffDetails.open).toBe(true);
     expect(within(firstDiffDetails).getByText(/raise RuntimeError\('blocked'\)/)).toBeInTheDocument();
 
-    // Verify NO rollout tree SVG, circle grid, or step slider exists inside the Agent Replays tab
-    const replayRoot = screen
-      .getByLabelText("Recorded run, not a live agent")
-      .closest(".controls-bar")!.parentElement!;
-    expect(replayRoot.querySelectorAll("svg")).toHaveLength(0);
-    expect(replayRoot.querySelectorAll("circle")).toHaveLength(0);
-    expect(replayRoot.querySelectorAll('input[type="range"]')).toHaveLength(0);
-    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
-
-    // Switching to case with zero non-commit steps shows explicit message
+    // Switching to case with zero non-commit steps shows explicit message and resolved branch pill
     fireEvent.change(screen.getByLabelText("Recorded run, not a live agent"), {
       target: { value: "1" },
     });
     expect(
       screen.getByText("Foresight committed every step in this run.")
     ).toBeInTheDocument();
+    expect(screen.getByText("✓ Resolved")).toBeInTheDocument();
   });
 });
 

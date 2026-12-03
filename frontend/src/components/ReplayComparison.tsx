@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import type { ReplayEntry, TrajectoryTree, TreeNode } from "../api/client";
+import { ForesightHorizon } from "./ForesightHorizon";
 
 const FALLBACK_REASON =
   "No specific risk signal; the decision comes from the overall model score.";
@@ -211,7 +212,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
             id="replay-select"
             value={safeIdx}
             onChange={(e) => setSelectedIdx(Number(e.target.value))}
-            style={{ width: "auto", minWidth: 280, maxWidth: "100%" }}
+            style={{ width: "auto", minWidth: "min(280px, 100%)", maxWidth: "100%" }}
           >
             {replays.map((entry, idx) => (
               <option key={entry.instance_id} value={idx}>
@@ -234,7 +235,10 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
         </p>
       </div>
 
-      {/* (b) Two side-by-side cards */}
+      {/* (b) Branching tree visualization */}
+      {matchingTrajectory && <ForesightHorizon trajectory={matchingTrajectory} />}
+
+      {/* (c) Two side-by-side cards */}
       <div className="replay-cards-grid">
         {renderArmCard(
           "Without Foresight",
