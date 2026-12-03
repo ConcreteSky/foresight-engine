@@ -892,17 +892,35 @@
     },
     "neural_ensemble": {
       "status": "trained_cloud_gpu",
-      "overall_auroc": 0.6084,
-      "overall_auroc_no_aux": 0.6197,
-      "aux_dynamics_delta": -0.0113,
-      "train_time_sec_with_aux": 351.3,
-      "train_time_sec_no_aux": 311.9,
+      "num_step_records": 188917,
+      "num_repos": 725,
+      "overall_auroc": 0.6815,
+      "overall_auroc_no_aux": 0.6808,
+      "delta_auroc": 0.0007,
+      "aux_dynamics_delta": 0.0007,
+      "prior_350_issue_auroc": {
+        "no_aux": 0.6197,
+        "with_aux": 0.6084
+      },
       "config": {
         "n_ensemble": 5,
         "hidden_dim": 256,
         "epochs": 20,
         "batch_size": 512
       }
+    },
+    "semantic_scalars_ablation": {
+      "data_tier": "production",
+      "compute_env": "cloud_gpu",
+      "num_step_records": 188917,
+      "num_repos": 725,
+      "tabular_15_auroc": 0.6941,
+      "tabular_15_plus_3_bge_cos_auroc": 0.699,
+      "delta_auroc": 0.0049,
+      "tabular_15_veto_precision": 0.9876,
+      "tabular_15_plus_3_bge_cos_veto_precision": 0.9904,
+      "neural_no_aux_auroc": 0.6808,
+      "neural_aux_auroc": 0.6815
     },
     "trivial_2feature_logreg_loro_auroc": 0.6722,
     "trivial_logistic_baseline": {
@@ -1258,6 +1276,18 @@
       }
     ]
   },
-  "semantic_scalars_ablation": null,
+  "semantic_scalars_ablation": {
+    "data_tier": "production",
+    "compute_env": "cloud_gpu",
+    "num_step_records": 188917,
+    "num_repos": 725,
+    "tabular_15_auroc": 0.6941,
+    "tabular_15_plus_3_bge_cos_auroc": 0.699,
+    "delta_auroc": 0.0049,
+    "tabular_15_veto_precision": 0.9876,
+    "tabular_15_plus_3_bge_cos_veto_precision": 0.9904,
+    "neural_no_aux_auroc": 0.6808,
+    "neural_aux_auroc": 0.6815
+  },
   "token_budget": 40000.0
 }

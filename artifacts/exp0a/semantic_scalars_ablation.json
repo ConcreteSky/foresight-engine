@@ -1,0 +1,13 @@
+{
+  "data_tier": "production",
+  "compute_env": "cloud_gpu",
+  "num_step_records": 188917,
+  "num_repos": 725,
+  "tabular_15_auroc": 0.6941,
+  "tabular_15_plus_3_bge_cos_auroc": 0.699,
+  "delta_auroc": 0.0049,
+  "tabular_15_veto_precision": 0.9876,
+  "tabular_15_plus_3_bge_cos_veto_precision": 0.9904,
+  "neural_no_aux_auroc": 0.6808,
+  "neural_aux_auroc": 0.6815
+}

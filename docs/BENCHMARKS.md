@@ -29,6 +29,18 @@ Saved in [artifacts/exp0a/scaling_curve.json](../artifacts/exp0a/scaling_curve.j
 | `750` | `4,293` | `449` | `93,303` | `443` | `0.6760` | `98.34%` | `0.0107` |
 | **`1,500`** | **`8,570`** | **`828`** | **`188,917`** | **`725`** | **`0.6970`** | **`98.95%`** | **`0.0102`** |
 
+### Colab T4 GPU Ablations: Semantic Cosine Scalars & 5-Model PyTorch Neural PRM (1,500 Issues · 725 Repos · 188,917 Steps)
+Saved in [artifacts/exp0a/semantic_scalars_ablation.json](../artifacts/exp0a/semantic_scalars_ablation.json) and [artifacts/exp0a/neural_ensemble.json](../artifacts/exp0a/neural_ensemble.json) from Cell 6 of [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb):
+
+| Colab T4 GPU Model / Feature Set (10-Fold LORO) | 350 Issues (250 Repos) | **1,500 Issues (725 Repos · 188,917 Steps)** | Veto Precision |
+| :--- | :---: | :---: | :---: |
+| **Matched Tabular HGB (15 scalars, no local repo mirrors)\*** | `0.6936` | **`0.6941`** | `98.76%` |
+| **Tabular HGB (15 scalars + 3 Pre-Commit `bge-small` cosine scalars)** | — | **`0.6990`** (`+0.0049`) | **`99.04%`** (`+0.28 pp`) |
+| **5-Model PyTorch Neural PRM (No Aux)** | `0.6197` (384-d) | **`0.6808`** (16-d) | — |
+| **5-Model PyTorch Neural PRM (With Aux)** | `0.6084` (384-d) | **`0.6815`** (16-d, `+0.0007` vs. No Aux) | — |
+
+\*Colab ran `extract_features.py` without the 45 local bare repo mirrors (`3.08%` edit steps with non-zero `call_graph_fan_in` vs. `11.41%` locally), which accounts for the `0.6941` Colab 15-feature baseline (vs. `0.6970` locally with 45 mirrors). On that exact Colab feature table, adding the 3 Pre-Commit `BAAI/bge-small-en-v1.5` cosine scalars lifted AUROC from `0.6941` to `0.6990` (`+0.0049`) and veto precision from `98.76%` to `99.04%` (`+0.28 pp`).
+
 ---
 
 ## 2. Gate 0B — Equal Token Cap (40k) — Offline Rollout Replay (1,500 Held-Out Issues, Real Step Tokens)
@@ -57,7 +69,7 @@ Evaluated on all **1,500 held-out issues** across **725 unseen repositories** us
 - **9.3% token savings over Depth-1 PRM at statistically tied pass/regression rates:** Foresight Tree Search matches Depth-1 PRM on Clean-Pass (`+0.20 pp`, `p = 0.684`) and regression rate (`+0.07 pp`, `p = 0.976`) while spending **`2,746` fewer mean tokens (`-9.3%`, `p < 0.001`)**.
 - **Conservative veto gate & trivial baseline context:** Veto precision is `98.95%` against a `95.03%` base step failure rate (`+3.92 pp` lift) with `8.81%` recall on failing steps. Because step labels inherit their parent episode's `resolved` outcome, a trivial 3-feature `LogisticRegression` on `step_frac`, `source_diff_lines`, and `test_diff_ratio` reaches `0.6791` LORO AUROC (2-feature `step_frac`, `source_diff_lines` reaches `0.6761`), and the 15-feature `HistGradientBoosting` PRM adds `+0.0179` AUROC (`0.6970`).
 - **Monotonic data scaling:** LORO AUROC climbs steadily from `0.6619` (350 issues) → `0.6760` (750 issues) → `0.6970` (1,500 issues), and post-Platt ECE improves to `0.0040`.
-- **350-issue Colab T4 GPU ablation:** On the earlier 350-issue leakage-checked slice, the 5-model PyTorch MLP on raw 384-d `bge-small` embeddings scored `0.6197` (No Aux) / `0.6084` (With Aux) vs. `0.6939` for the CPU tabular ensemble. [notebooks/train_colab.ipynb](../notebooks/train_colab.ipynb) is updated to evaluate 3 compact Pre-Commit `bge-small` cosine scalars at 1,500 issues.
+- **1,500-issue Colab T4 GPU ablations:** On the full 1,500-issue / 725-repo / 188,917-step run (`notebooks/train_colab.ipynb` Cell 6), Colab ran `extract_features.py` without the 45 local bare repo mirrors (`3.08%` vs. `11.41%` edit steps with fan-in locally), giving a matched 15-feature tabular baseline of `0.6941` AUROC and `98.76%` veto precision (vs. `0.6970` AUROC / `98.95%` veto precision locally). Adding the 3 Pre-Commit `BAAI/bge-small-en-v1.5` cosine scalars on that exact Colab feature table lifted AUROC to **`0.6990`** (`+0.0049`) and veto precision to **`99.04%`** (`+0.28 pp`). On that same 1,500-issue Colab T4 run, the 5-model PyTorch Neural PRM jumped from `0.6197` (No Aux) / `0.6084` (With Aux) at 350 issues to **`0.6808`** (No Aux) / **`0.6815`** (With Aux, `+0.0007`), still trailing Tabular HGB (`0.6941` / `0.6990`).
 
 ---
 
