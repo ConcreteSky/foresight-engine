@@ -931,7 +931,7 @@ describe("Agent Replays Tab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Agent Replays/ }));
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Recorded run, not a live agent")).toBeInTheDocument();
+      expect(screen.getByLabelText("Examples")).toBeInTheDocument();
     });
 
     // Branching tree SVG renders with plain-English legend and no step slider
@@ -1023,7 +1023,7 @@ describe("Agent Replays Tab", () => {
     expect(within(firstDiffDetails).getByText(/raise RuntimeError\('blocked'\)/)).toBeInTheDocument();
 
     // Switching to case with zero non-commit steps shows explicit message and resolved branch pill
-    fireEvent.change(screen.getByLabelText("Recorded run, not a live agent"), {
+    fireEvent.change(screen.getByLabelText("Examples"), {
       target: { value: "1" },
     });
     expect(

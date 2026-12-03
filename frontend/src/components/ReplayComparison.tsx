@@ -206,7 +206,7 @@ export const ReplayComparison: React.FC<ReplayComparisonProps> = ({
             className="field-label"
             style={{ margin: 0, whiteSpace: "nowrap" }}
           >
-            Recorded run, not a live agent
+            Examples
           </label>
           <select
             id="replay-select"
