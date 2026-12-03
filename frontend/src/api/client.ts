@@ -29,6 +29,7 @@ export interface TreeNode {
   gate_action: string;
   ground_truth_resolved: boolean;
   diff_excerpt: string;
+  explanation?: string[];
 }
 
 export interface TrajectoryTree {

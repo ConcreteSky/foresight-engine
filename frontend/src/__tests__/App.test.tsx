@@ -11,6 +11,54 @@ import { VerdictBox } from "../components/VerdictBox";
 
 declare const __dirname: string;
 
+const SAMPLE_PARSE_RECORD_FILES: Record<string, string> = {
+  "parser/records.py": "def parse_record(raw: str) -> dict:\n    return {'id': raw.strip()}\n",
+  "api/handler.py":
+    "from parser.records import parse_record\n\ndef handle(payload):\n    return parse_record(payload)\n",
+  "cli/main.py":
+    "from parser.records import parse_record\n\ndef run_cli(arg):\n    return parse_record(arg)\n",
+};
+
+const SAMPLE_PARSE_RECORD_DIFF = [
+  "diff --git a/parser/records.py b/parser/records.py",
+  "--- a/parser/records.py",
+  "+++ b/parser/records.py",
+  "@@ -1,2 +1,4 @@",
+  " def parse_record(raw: str) -> dict:",
+  "+    if not raw:",
+  "+        return {}",
+  "     return {'id': raw.strip()}",
+].join("\n");
+
+const MOCK_GITHUB_PROJECT_WITH_DIFF = {
+  repo: "owner/repo",
+  pr_number: 12,
+  files: SAMPLE_PARSE_RECORD_FILES,
+  diff: SAMPLE_PARSE_RECORD_DIFF,
+  total_files_indexed: 3,
+  top_high_fan_in_symbols: [{ symbol: "parse_record", file: "parser/records.py", fan_in: 2 }],
+  top_risky_symbols: [
+    {
+      symbol: "parse_record",
+      file: "parser/records.py",
+      caller_count: 2,
+      callers: ["api/handler.py", "cli/main.py"],
+      complexity: 2,
+    },
+  ],
+  ast_summary: {
+    parsed_files: 3,
+    total_defined_symbols: 3,
+    cross_file_edges: 2,
+  },
+};
+
+const MOCK_GITHUB_PROJECT_NO_DIFF = {
+  ...MOCK_GITHUB_PROJECT_WITH_DIFF,
+  pr_number: null,
+  diff: "",
+};
+
 const MOCK_BRANCH = {
   model_source: "pure_python_loro_ensemble",
   elapsed_ms: 8.4,
@@ -93,15 +141,15 @@ const MOCK_BRANCH = {
 
 const MOCK_TRAJECTORIES = {
   data_tier: "production",
-  count: 1,
+  count: 2,
   trajectories: [
     {
       instance_id: "django__django-10001",
       repo: "django/django",
       base_commit: "abc1234",
       num_rollouts: 2,
-      max_steps: 2,
-      has_resolved_rollout: true,
+      max_steps: 3,
+      has_resolved_rollout: false,
       source_dataset: "nebius/SWE-agent-trajectories",
       nodes: [
         {
@@ -116,15 +164,96 @@ const MOCK_TRAJECTORIES = {
           q_hygiene: 0.92,
           value_pre: 0.79,
           value_post: 0.82,
-          sigma: 0.04,
+          sigma: 0.004,
           call_graph_fan_in: 4,
           source_diff_lines: 8,
           test_diff_lines: 14,
           ast_parse_ok: 1,
           ruff_new_errors: 0,
           gate_action: "COMMIT",
-          ground_truth_resolved: true,
+          ground_truth_resolved: false,
+          explanation: ["Committed step should not appear in What Foresight did."],
           diff_excerpt: "+if value is None: return qs",
+        },
+        {
+          node_id: "r1__s1",
+          rollout_id: "r1",
+          step_idx: 1,
+          parent_id: "r1__s0",
+          branch_type: "cutoff_trap",
+          action_summary: "Modify shared migration loader",
+          p_pass: 0.18,
+          p_reg: 0.72,
+          q_hygiene: 0.3,
+          value_pre: 0.22,
+          value_post: 0.14,
+          sigma: 0.009,
+          call_graph_fan_in: 12,
+          source_diff_lines: 42,
+          test_diff_lines: 0,
+          ast_parse_ok: 1,
+          ruff_new_errors: 0,
+          gate_action: "VETO",
+          ground_truth_resolved: false,
+          explanation: ["Large unverified edit touches 12 caller files with no tests."],
+          diff_excerpt: "--- a/django/db/migrations/loader.py\n+++ b/django/db/migrations/loader.py\n@@ -10 +10 @@\n+raise RuntimeError('blocked')",
+        },
+        {
+          node_id: "r1__s2",
+          rollout_id: "r1",
+          step_idx: 2,
+          parent_id: "r1__s1",
+          branch_type: "blind_spot",
+          action_summary: "Explore alternative queryset annotation",
+          p_pass: 0.45,
+          p_reg: 0.28,
+          q_hygiene: 0.7,
+          value_pre: 0.52,
+          value_post: 0.5,
+          sigma: 0.031,
+          call_graph_fan_in: 3,
+          source_diff_lines: 10,
+          test_diff_lines: 2,
+          ast_parse_ok: 1,
+          ruff_new_errors: 0,
+          gate_action: "FORK",
+          ground_truth_resolved: false,
+          explanation: ["Ensemble uncertainty exceeds fork threshold; exploring alternative."],
+          diff_excerpt: "--- a/django/db/models/query.py\n+++ b/django/db/models/query.py\n@@ -5 +5 @@\n+return qs.distinct()",
+        },
+      ],
+    },
+    {
+      instance_id: "sympy__sympy-20002",
+      repo: "sympy/sympy",
+      base_commit: "def5678",
+      num_rollouts: 1,
+      max_steps: 1,
+      has_resolved_rollout: true,
+      source_dataset: "nebius/SWE-agent-trajectories",
+      nodes: [
+        {
+          node_id: "r2__s0",
+          rollout_id: "r2",
+          step_idx: 0,
+          parent_id: null,
+          branch_type: "passing_path",
+          action_summary: "Tighten Matrix.rank check",
+          p_pass: 0.9,
+          p_reg: 0.04,
+          q_hygiene: 0.95,
+          value_pre: 0.88,
+          value_post: 0.9,
+          sigma: 0.003,
+          call_graph_fan_in: 2,
+          source_diff_lines: 4,
+          test_diff_lines: 6,
+          ast_parse_ok: 1,
+          ruff_new_errors: 0,
+          gate_action: "COMMIT",
+          ground_truth_resolved: true,
+          explanation: ["Clean surgical fix."],
+          diff_excerpt: "+if self.is_zero_matrix: return 0",
         },
       ],
     },
@@ -133,13 +262,14 @@ const MOCK_TRAJECTORIES = {
 
 const MOCK_REPLAYS = {
   data_tier: "production",
-  count: 1,
+  count: 2,
   replays: [
     {
       instance_id: "django__django-10001",
       repo: "django/django",
       unsteered_steps: [
         { step_idx: 0, action: "Bloated edit", p_pass: 0.2, p_reg: 0.6, blast_radius: 18, event: "drift" },
+        { step_idx: 1, action: "Retry edit", p_pass: 0.25, p_reg: 0.55, blast_radius: 12, event: "drift" },
       ],
       steered_steps: [
         { step_idx: 0, action: "Targeted fix", p_pass: 0.84, p_reg: 0.06, blast_radius: 4, event: "commit" },
@@ -148,6 +278,20 @@ const MOCK_REPLAYS = {
       tokens_saved: 4200,
       unsteered_tokens: 9800,
       steered_tokens: 5600,
+    },
+    {
+      instance_id: "sympy__sympy-20002",
+      repo: "sympy/sympy",
+      unsteered_steps: [
+        { step_idx: 0, action: "Direct fix", p_pass: 0.9, p_reg: 0.04, blast_radius: 2, event: "commit" },
+      ],
+      steered_steps: [
+        { step_idx: 0, action: "Direct fix", p_pass: 0.9, p_reg: 0.04, blast_radius: 2, event: "commit" },
+      ],
+      steps_saved: 0,
+      tokens_saved: 0,
+      unsteered_tokens: 3100,
+      steered_tokens: 3100,
     },
   ],
 };
@@ -193,110 +337,41 @@ const MOCK_BENCHMARKS = {
   token_budget: 40000,
 };
 
-describe("Foresight Engine Real Branching Product UI", () => {
-  beforeEach(() => {
-    window.sessionStorage.clear();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.includes("/api/branch-foresight")) {
-          return { ok: true, json: async () => MOCK_BRANCH };
-        }
-        if (url.includes("/api/trajectories")) {
-          return { ok: true, json: async () => MOCK_TRAJECTORIES };
-        }
-        if (url.includes("/api/replays")) {
-          return { ok: true, json: async () => MOCK_REPLAYS };
-        }
-        return { ok: true, json: async () => MOCK_BENCHMARKS };
-      })
-    );
+function stubDefaultFetch(
+  overrides?: (url: string, init?: RequestInit) => Promise<unknown> | unknown
+) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (overrides) {
+      const custom = await overrides(url, init);
+      if (custom !== undefined) return custom;
+    }
+    if (url.includes("/api/load-github-project")) {
+      return { ok: true, json: async () => MOCK_GITHUB_PROJECT_WITH_DIFF };
+    }
+    if (url.includes("/api/branch-foresight")) {
+      return { ok: true, json: async () => MOCK_BRANCH };
+    }
+    if (url.includes("/api/trajectories")) {
+      return { ok: true, json: async () => MOCK_TRAJECTORIES };
+    }
+    if (url.includes("/api/replays")) {
+      return { ok: true, json: async () => MOCK_REPLAYS };
+    }
+    return { ok: true, json: async () => MOCK_BENCHMARKS };
   });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
 
-  it("shows OnboardingIntro, first-run bar, X-Ray, and executes explicit Run Foresight branching", async () => {
-    render(<App />);
-    fireEvent.click(screen.getByText("Continue to Engine →"));
-
-    // Quiet dismissible first-run bar + Blast-Radius X-Ray + Plain-English Gating Modes
-    expect(screen.getByTestId("first-run-bar")).toBeInTheDocument();
-    expect(screen.getByTestId("blast-radius-xray")).toBeInTheDocument();
-    expect(screen.getByText("Strict")).toBeInTheDocument();
-    expect(screen.getByText("Calibrated")).toBeInTheDocument();
-    expect(screen.getByText("Permissive")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText("Dismiss quick start tip"));
-    expect(screen.queryByTestId("first-run-bar")).not.toBeInTheDocument();
-
-    // Must NOT auto-run silently before user clicks Run Foresight
-    expect(screen.queryByTestId("run-delta-bar")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
-    await waitFor(() => {
-      expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
-    });
-    expect(screen.getByLabelText("Live Multi-Branch Foresight Tree")).toBeInTheDocument();
-    expect(screen.getByLabelText("Live Interactive AST Call Graph")).toBeInTheDocument();
-    expect(screen.getByText("Copy GitHub PR Check")).toBeInTheDocument();
-    expect(screen.getByTestId("branch-node-b1_s1")).toBeInTheDocument();
+async function loadCodeViaGitHub(url = "https://github.com/owner/repo/pull/12") {
+  fireEvent.change(screen.getByLabelText("Public GitHub repository or PR URL"), {
+    target: { value: url },
   });
-
-  it("navigates across Agent Replays and Benchmarks views", async () => {
-    window.sessionStorage.setItem("foresight_intro_seen", "1");
-    render(<App />);
-
-    fireEvent.click(screen.getByText("Agent Replays"));
-    await waitFor(() => {
-      expect(screen.getByText("django__django-10001")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText("Benchmarks"));
-    expect(screen.getByText("0.7378")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Load" }));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Step 2: Add the change")).toBeInTheDocument();
   });
-
-  it("reads calibrated thresholds from /api/benchmarks and sends them in Run Foresight", async () => {
-    window.sessionStorage.setItem("foresight_intro_seen", "1");
-    const customBenchmarks = {
-      ...MOCK_BENCHMARKS,
-      loro_calibration: {
-        ...MOCK_BENCHMARKS.loro_calibration,
-        delta_veto: 0.0777,
-        sigma_fork: 0.0222,
-      },
-    };
-    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
-      if (url.includes("/api/branch-foresight")) {
-        return { ok: true, json: async () => MOCK_BRANCH };
-      }
-      if (url.includes("/api/trajectories")) {
-        return { ok: true, json: async () => MOCK_TRAJECTORIES };
-      }
-      if (url.includes("/api/replays")) {
-        return { ok: true, json: async () => MOCK_REPLAYS };
-      }
-      return { ok: true, json: async () => customBenchmarks };
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/δ=0\.0777, σ=0\.0222/)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
-    await waitFor(() => {
-      expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
-    });
-
-    const branchCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/api/branch-foresight")
-    );
-    expect(branchCall).toBeDefined();
-    const sentPayload = JSON.parse(String(branchCall![1]?.body));
-    expect(sentPayload.gating.delta_veto).toBe(0.0777);
-    expect(sentPayload.gating.sigma_fork).toBe(0.0222);
-  });
-});
+}
 
 function buildBranchPayload(
   decision: "COMMIT" | "VETO" | "FORK",
@@ -315,28 +390,126 @@ function buildBranchPayload(
   return base;
 }
 
-function stubDefaultFetch(
-  overrides?: (url: string, init?: RequestInit) => Promise<unknown> | unknown
-) {
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (overrides) {
-      const custom = await overrides(url, init);
-      if (custom !== undefined) return custom;
-    }
-    if (url.includes("/api/branch-foresight")) {
-      return { ok: true, json: async () => MOCK_BRANCH };
-    }
-    if (url.includes("/api/trajectories")) {
-      return { ok: true, json: async () => MOCK_TRAJECTORIES };
-    }
-    if (url.includes("/api/replays")) {
-      return { ok: true, json: async () => MOCK_REPLAYS };
-    }
-    return { ok: true, json: async () => MOCK_BENCHMARKS };
+describe("Foresight Engine Try It Live Redesign", () => {
+  let fetchMock: ReturnType<typeof stubDefaultFetch>;
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    fetchMock = stubDefaultFetch();
   });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
-}
+
+  it("shows OnboardingIntro then starts with a clean empty state (no prefilled code/diff, no Try Example, no results)", async () => {
+    render(<App />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByText("Continue to Engine →"));
+
+    // No prefilled values, no Try Example (handwritten), no results/X-Ray/Step 2 on load
+    const urlInput = screen.getByLabelText("Public GitHub repository or PR URL") as HTMLInputElement;
+    expect(urlInput.value).toBe("");
+    expect(screen.queryByRole("button", { name: /Try Example/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("blast-radius-xray")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("verdict-box")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("run-delta-bar")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Live Multi-Branch Foresight Tree")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Selected Branch Inspector")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Step 2: Add the change")).not.toBeInTheDocument();
+    expect(document.getElementById("diff-editor")).toBeNull();
+    expect(document.getElementById("issue-input")).toBeNull();
+  });
+
+  it("advances step-indicator from Step 1 to Step 2 on code load without diff, then Step 3 when diff is added", async () => {
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+    stubDefaultFetch(async (url) => {
+      if (url.includes("/api/load-github-project")) {
+        return { ok: true, json: async () => MOCK_GITHUB_PROJECT_NO_DIFF };
+      }
+      return undefined;
+    });
+
+    render(<App />);
+
+    const stepIndicator = screen.getByTestId("step-indicator");
+    const step1 = within(stepIndicator).getByText("1 Load code").closest("div")!;
+    const step2 = within(stepIndicator).getByText("2 Add the change").closest("div")!;
+    const step3 = within(stepIndicator).getByText("3 Run").closest("div")!;
+
+    expect(step1).toHaveAttribute("data-active", "true");
+    expect(step2).toHaveAttribute("data-active", "false");
+    expect(step3).toHaveAttribute("data-active", "false");
+
+    await loadCodeViaGitHub("https://github.com/owner/repo");
+
+    expect(step1).toHaveAttribute("data-active", "false");
+    expect(step2).toHaveAttribute("data-active", "true");
+    expect(step3).toHaveAttribute("data-active", "false");
+
+    const diffEditor = document.getElementById("diff-editor") as HTMLTextAreaElement;
+    fireEvent.change(diffEditor, { target: { value: SAMPLE_PARSE_RECORD_DIFF } });
+
+    expect(step1).toHaveAttribute("data-active", "false");
+    expect(step2).toHaveAttribute("data-active", "false");
+    expect(step3).toHaveAttribute("data-active", "true");
+  });
+
+  it("keeps Advanced section collapsed by default and opens on click to reveal BYOK, extra patches, and gating sensitivity", async () => {
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+    render(<App />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+    const advanced = screen.getByTestId("advanced-panel") as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+
+    fireEvent.click(within(advanced).getByText("Advanced"));
+    expect(advanced.open).toBe(true);
+
+    expect(within(advanced).getByRole("button", { name: "Live LLM (BYOK)" })).toBeInTheDocument();
+    expect(within(advanced).getByText(/Compare extra patches/)).toBeInTheDocument();
+    expect(within(advanced).getByRole("button", { name: "+ Patch B" })).toBeInTheDocument();
+    expect(within(advanced).getByRole("group", { name: "Gating sensitivity mode" })).toBeInTheDocument();
+    expect(within(advanced).getByText("Strict")).toBeInTheDocument();
+    expect(within(advanced).getByText("Calibrated")).toBeInTheDocument();
+    expect(within(advanced).getByText("Permissive")).toBeInTheDocument();
+  });
+
+  it("disables Run button with clear reason until code and diff exist, then executes Run Foresight", async () => {
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+    stubDefaultFetch(async (url) => {
+      if (url.includes("/api/load-github-project")) {
+        return { ok: true, json: async () => MOCK_GITHUB_PROJECT_NO_DIFF };
+      }
+      return undefined;
+    });
+
+    render(<App />);
+
+    const runBtn = screen.getByRole("button", { name: /Run Foresight/ });
+    expect(runBtn).toBeDisabled();
+    expect(screen.getByText("Load code in Step 1 first.")).toBeInTheDocument();
+
+    await loadCodeViaGitHub("https://github.com/owner/repo");
+
+    expect(runBtn).toBeDisabled();
+    expect(screen.getByText("Paste a diff in Step 2 to run.")).toBeInTheDocument();
+    expect(screen.getByTestId("blast-radius-xray")).toBeInTheDocument();
+
+    const diffEditor = document.getElementById("diff-editor") as HTMLTextAreaElement;
+    fireEvent.change(diffEditor, { target: { value: SAMPLE_PARSE_RECORD_DIFF } });
+
+    expect(runBtn).not.toBeDisabled();
+    expect(screen.queryByText("Load code in Step 1 first.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paste a diff in Step 2 to run.")).not.toBeInTheDocument();
+
+    fireEvent.click(runBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId("verdict-box")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
+    expect(screen.getByLabelText("Live Multi-Branch Foresight Tree")).toBeInTheDocument();
+    expect(screen.getByLabelText("Live Interactive AST Call Graph")).toBeInTheDocument();
+    expect(screen.getByText("Copy GitHub PR Check")).toBeInTheDocument();
+    expect(screen.getByTestId("branch-node-b1_s1")).toBeInTheDocument();
+  });
+});
 
 describe("VerdictBox & DetailsPanel", () => {
   it("renders COMMIT decision with server explanation text", () => {
@@ -436,58 +609,30 @@ describe("VerdictBox & DetailsPanel", () => {
   });
 });
 
-describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
+describe("Tab State, Loading, Calibrated Thresholds & Error Handling", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.sessionStorage.setItem("foresight_intro_seen", "1");
     stubDefaultFetch();
   });
 
-  it("runs immediately on Try Example (handwritten) click and displays the verdict box", async () => {
-    const fetchMock = stubDefaultFetch(async (url) => {
-      if (url.includes("/api/branch-foresight")) {
-        return {
-          ok: true,
-          json: async () =>
-            buildBranchPayload("COMMIT", ["Example edit improves empty-string handling."]),
-        };
-      }
-      return undefined;
-    });
-
+  it("preserves Try It Live run and verdict box across Benchmarks tab switch", async () => {
     render(<App />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Try Example (handwritten)" })[0]);
+    await loadCodeViaGitHub();
 
-    await waitFor(() => {
-      expect(screen.getByTestId("verdict-box")).toBeInTheDocument();
-    });
-    expect(screen.getByTestId("verdict-decision")).toHaveTextContent("COMMIT");
-    expect(screen.getByText("Example edit improves empty-string handling.")).toBeInTheDocument();
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/api/branch-foresight"))
-    ).toBe(true);
-  });
-
-  it("preserves run result and verdict box across Benchmarks tab switch and hides Start here banner", async () => {
-    render(<App />);
-
-    expect(screen.getByTestId("first-run-bar")).toHaveTextContent("Start here:");
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
     await waitFor(() => {
       expect(screen.getByTestId("verdict-box")).toBeInTheDocument();
     });
     expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Benchmarks/ }));
-    expect(screen.queryByTestId("first-run-bar")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Start here:/)).not.toBeInTheDocument();
     expect(screen.getByText("0.7378")).toBeInTheDocument();
+    expect(screen.getByTestId("verdict-box")).not.toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: /Try It Live/ }));
-    expect(screen.getByTestId("first-run-bar")).toBeInTheDocument();
-    expect(screen.getByTestId("verdict-box")).toBeInTheDocument();
-    expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("verdict-box")).toBeVisible();
+    expect(screen.getByTestId("run-delta-bar")).toBeVisible();
   });
 
   it("disables Run Foresight button while fetch request is in flight", async () => {
@@ -503,7 +648,9 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     });
 
     render(<App />);
-    const runBtn = screen.getAllByRole("button", { name: /Run Foresight/ })[0];
+    await loadCodeViaGitHub();
+
+    const runBtn = screen.getByRole("button", { name: /Run Foresight/ });
     expect(runBtn).not.toBeDisabled();
 
     fireEvent.click(runBtn);
@@ -518,12 +665,49 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     expect(runBtn).not.toBeDisabled();
   });
 
+  it("reads calibrated thresholds from /api/benchmarks and sends them in Run Foresight", async () => {
+    const customBenchmarks = {
+      ...MOCK_BENCHMARKS,
+      loro_calibration: {
+        ...MOCK_BENCHMARKS.loro_calibration,
+        delta_veto: 0.0777,
+        sigma_fork: 0.0222,
+      },
+    };
+    const fetchMock = stubDefaultFetch(async (url) => {
+      if (url.includes("/api/benchmarks")) {
+        return { ok: true, json: async () => customBenchmarks };
+      }
+      return undefined;
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/δ=0\.0777, σ=0\.0222/)).toBeInTheDocument();
+    });
+
+    await loadCodeViaGitHub();
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("run-delta-bar")).toBeInTheDocument();
+    });
+
+    const branchCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/branch-foresight")
+    );
+    expect(branchCall).toBeDefined();
+    const sentPayload = JSON.parse(String(branchCall![1]?.body));
+    expect(sentPayload.gating.delta_veto).toBe(0.0777);
+    expect(sentPayload.gating.sigma_fork).toBe(0.0222);
+  });
+
   it("shows clear prompt when loading an empty GitHub URL", async () => {
     const fetchMock = stubDefaultFetch();
     render(<App />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 
-    fireEvent.click(screen.getByRole("button", { name: "Load PR / Repo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
     expect(screen.getByTestId("github-error")).toHaveTextContent(
       "Enter a GitHub repository or pull request URL"
     );
@@ -540,7 +724,7 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     fireEvent.change(screen.getByLabelText("Public GitHub repository or PR URL"), {
       target: { value: "https://gitlab.com/example/project" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Load PR / Repo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
 
     expect(screen.getByTestId("github-error")).toHaveTextContent(
       "Only public github.com repository or pull request URLs are supported."
@@ -567,7 +751,7 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     fireEvent.change(screen.getByLabelText("Public GitHub repository or PR URL"), {
       target: { value: "https://github.com/owner/repo/pull/12" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Load PR / Repo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
 
     await waitFor(() => {
       expect(screen.getByTestId("github-error")).toHaveTextContent(
@@ -576,7 +760,7 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     });
 
     statusCode = 429;
-    fireEvent.click(screen.getByRole("button", { name: "Load PR / Repo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
     await waitFor(() => {
       expect(screen.getByTestId("github-error")).toHaveTextContent(
         "GitHub API rate limit reached. Wait a few minutes or paste a diff directly below."
@@ -596,7 +780,7 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     fireEvent.change(screen.getByLabelText("Public GitHub repository or PR URL"), {
       target: { value: "https://github.com/owner/private-repo" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Load PR / Repo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
 
     await waitFor(() => {
       expect(screen.getByTestId("github-error")).toHaveTextContent(
@@ -613,8 +797,9 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
       return undefined;
     });
     render(<App />);
+    await loadCodeViaGitHub();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
     await waitFor(() => {
       expect(screen.getByTestId("run-error")).toHaveTextContent(
         "Diff or repository payload is too large (400 KB limit)."
@@ -623,9 +808,8 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
   });
 
   it("shows Python-only message when diff contains no .py files", async () => {
-    const fetchMock = stubDefaultFetch();
     render(<App />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await loadCodeViaGitHub();
 
     const diffEditor = document.getElementById("diff-editor") as HTMLTextAreaElement;
     fireEvent.change(diffEditor, {
@@ -640,35 +824,20 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
         ].join("\n"),
       },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
 
     expect(screen.getByTestId("run-error")).toHaveTextContent(
       "No Python (.py) files were found in this diff. Foresight currently analyzes Python code changes."
     );
   });
 
-  it("shows prompt to provide a diff or try example when diff is empty", async () => {
-    const fetchMock = stubDefaultFetch();
-    render(<App />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-
-    const diffEditor = document.getElementById("diff-editor") as HTMLTextAreaElement;
-    fireEvent.change(diffEditor, { target: { value: "   " } });
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
-
-    expect(screen.getByTestId("run-error")).toHaveTextContent(
-      "Provide a Python diff or click Try Example (handwritten) to run Foresight."
-    );
-  });
-
   it("shows unified diff format guidance when diff is malformed", async () => {
-    const fetchMock = stubDefaultFetch();
     render(<App />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await loadCodeViaGitHub();
 
     const diffEditor = document.getElementById("diff-editor") as HTMLTextAreaElement;
     fireEvent.change(diffEditor, { target: { value: "this is not a unified diff" } });
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
 
     expect(screen.getByTestId("run-error")).toHaveTextContent(
       "Could not parse the diff format. Paste a standard unified diff (--- / +++ / @@)"
@@ -688,11 +857,13 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
       return undefined;
     });
     render(<App />);
+    await loadCodeViaGitHub();
 
+    fireEvent.click(screen.getByText("Advanced"));
     fireEvent.click(screen.getByRole("button", { name: "Live LLM (BYOK)" }));
 
     // Missing key first
-    fireEvent.click(screen.getAllByRole("button", { name: /Generate & Prune 3 Branches/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Generate & Prune 3 Branches/ }));
     expect(screen.getByTestId("run-error")).toHaveTextContent(
       "API key is missing or invalid. Enter a valid key for the selected provider and try again."
     );
@@ -701,7 +872,7 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     fireEvent.change(screen.getByLabelText("Provider API key"), {
       target: { value: secretKey },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: /Generate & Prune 3 Branches/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Generate & Prune 3 Branches/ }));
 
     await waitFor(() => {
       expect(screen.getByTestId("run-error")).toHaveTextContent(
@@ -720,8 +891,9 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
       return undefined;
     });
     render(<App />);
+    await loadCodeViaGitHub();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
     await waitFor(() => {
       expect(screen.getByTestId("run-error")).toHaveTextContent(
         "Network error while contacting the API. Check your connection and try again."
@@ -737,16 +909,101 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
       return undefined;
     });
     render(<App />);
+    await loadCodeViaGitHub();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Run Foresight/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Run Foresight/ }));
     await waitFor(() => {
       expect(screen.getByTestId("run-error")).toHaveTextContent(
         "The server took too long to respond (cold start or timeout). Wait a moment and try again."
       );
     });
   });
+});
 
-  it("renders exact artifact parity from exported artifacts/benchmarks.json in Benchmarks tab", async () => {
+describe("Agent Replays Tab", () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+    stubDefaultFetch();
+  });
+
+  it("renders Without/With Foresight cards leading with tokens, non-commit-only list with collapsed diffs, empty-case message, and no SVG tree/slider", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Agent Replays/ }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Recorded run, not a live agent")).toBeInTheDocument();
+    });
+
+    // Side-by-side comparison cards leading with tokens
+    const withoutCard = screen.getByRole("heading", { name: "Without Foresight" }).closest("section")!;
+    const withCard = screen.getByRole("heading", { name: "With Foresight" }).closest("section")!;
+    expect(within(withoutCard).getByText("9,800")).toBeInTheDocument();
+    expect(within(withCard).getByText("5,600")).toBeInTheDocument();
+
+    // Bottom offline caption
+    expect(
+      screen.getByText(
+        "Offline replay of recorded runs. It does not show how a live agent would behave after a veto or backtrack."
+      )
+    ).toBeInTheDocument();
+
+    // "What Foresight did" vertical list contains ONLY non-commit steps (VETO/FORK), excluding COMMIT
+    const whatForesightSection = screen
+      .getByRole("heading", { name: "What Foresight did" })
+      .closest("section")!;
+    expect(within(whatForesightSection).getByText("VETO")).toBeInTheDocument();
+    expect(within(whatForesightSection).getByText("FORK")).toBeInTheDocument();
+    expect(within(whatForesightSection).queryByText("COMMIT")).not.toBeInTheDocument();
+    expect(
+      within(whatForesightSection).queryByText("Committed step should not appear in What Foresight did.")
+    ).not.toBeInTheDocument();
+    expect(
+      within(whatForesightSection).getByText(
+        "Large unverified edit touches 12 caller files with no tests."
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(whatForesightSection).getByText(
+        "Ensemble uncertainty exceeds fork threshold; exploring alternative."
+      )
+    ).toBeInTheDocument();
+
+    // "Show diff" collapsed by default and opens on click
+    const diffSummaries = within(whatForesightSection).getAllByText("Show diff");
+    expect(diffSummaries.length).toBe(2);
+    const firstDiffDetails = diffSummaries[0].closest("details") as HTMLDetailsElement;
+    expect(firstDiffDetails.open).toBe(false);
+    fireEvent.click(diffSummaries[0]);
+    expect(firstDiffDetails.open).toBe(true);
+    expect(within(firstDiffDetails).getByText(/raise RuntimeError\('blocked'\)/)).toBeInTheDocument();
+
+    // Verify NO rollout tree SVG, circle grid, or step slider exists inside the Agent Replays tab
+    const replayRoot = screen
+      .getByLabelText("Recorded run, not a live agent")
+      .closest(".controls-bar")!.parentElement!;
+    expect(replayRoot.querySelectorAll("svg")).toHaveLength(0);
+    expect(replayRoot.querySelectorAll("circle")).toHaveLength(0);
+    expect(replayRoot.querySelectorAll('input[type="range"]')).toHaveLength(0);
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+
+    // Switching to case with zero non-commit steps shows explicit message
+    fireEvent.change(screen.getByLabelText("Recorded run, not a live agent"), {
+      target: { value: "1" },
+    });
+    expect(
+      screen.getByText("Foresight committed every step in this run.")
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Benchmarks Tab", () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem("foresight_intro_seen", "1");
+  });
+
+  it("renders exact artifact parity from exported artifacts/benchmarks.json, p < 0.001 formatting, and collapsed Statistical details", async () => {
     const rawJson = fs.readFileSync(
       path.resolve(__dirname, "../../../artifacts/benchmarks.json"),
       "utf8"
@@ -767,15 +1024,28 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
     const expectedVetoPrecision = `${(
       Number(realBenchmarks.loro_calibration.veto_precision) * 100
     ).toFixed(2)}%`;
+    const expectedFalseVeto = `${(
+      Number(realBenchmarks.loro_calibration.false_veto_rate_on_pass) * 100
+    ).toFixed(2)}%`;
+    const expectedForesightReg = `${(
+      Number(realBenchmarks.four_way_benchmark.foresight_tree_search.regression_rate) * 100
+    ).toFixed(2)}%`;
 
     await waitFor(() => {
       expect(screen.getByText(expectedAuroc)).toBeInTheDocument();
     });
     expect(expectedVetoPrecision).toBe("98.95%");
     expect(screen.getByText(expectedVetoPrecision)).toBeInTheDocument();
+    expect(screen.getByText(expectedFalseVeto)).toBeInTheDocument();
+    expect(screen.getAllByText(expectedForesightReg).length).toBeGreaterThan(0);
+
+    // Strongest-baseline comparison (3.07% Strong Heuristic alongside 6.80% Best-of-N)
+    expect(
+      screen.getByText("vs. 3.07% Strong Heuristic (strongest) · 6.80% Best-of-N")
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
-        `${realBenchmarks.dataset_stats.num_repos} unseen repos · ${realBenchmarks.dataset_stats.num_issues} issues`
+        `${realBenchmarks.dataset_stats.num_repos.toLocaleString()} repos (10-fold repo-disjoint) · ${realBenchmarks.dataset_stats.num_issues.toLocaleString()} issues`
       )
     ).toBeInTheDocument();
 
@@ -799,5 +1069,20 @@ describe("LiveSandbox Flows, Tab State, & Error Handling", () => {
         rowScope.getByText(`${(Number(summary.regression_rate) * 100).toFixed(2)}%`)
       ).toBeInTheDocument();
     }
+
+    // Statistical details collapsed by default, with Foresight − Strong Heuristic first and p < 0.001
+    const statsSummary = screen.getByText("Statistical details");
+    const statsDetails = statsSummary.closest("details") as HTMLDetailsElement;
+    expect(statsDetails.open).toBe(false);
+
+    fireEvent.click(statsSummary);
+    expect(statsDetails.open).toBe(true);
+
+    const deltaRows = within(statsDetails).getAllByRole("row").slice(1); // skip thead row
+    expect(deltaRows.length).toBeGreaterThan(0);
+    expect(deltaRows[0]).toHaveTextContent("Foresight − Strong Heuristic");
+
+    expect(within(statsDetails).getAllByText(/p < 0\.001/).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/p\s*=\s*0\.000/);
   });
 });

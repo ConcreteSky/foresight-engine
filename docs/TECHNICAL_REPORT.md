@@ -74,7 +74,6 @@ Paired bootstrap difference tests (`B = 2000`, `seed = 42`, `N = 1,500`):
 \*`Mean Steps` sums executed steps across probed/aborted rollouts and excludes vetoed/forked steps, so **Mean Tokens** (`-13.6%` / `-4,191` tokens vs. Best-of-N (40k cap); `-9.3%` / `-2,746` tokens vs. Depth-1 PRM) is the primary efficiency metric. Note: Gate 0B evaluates policies by replaying pre-recorded multi-rollout trajectories offline; it is an offline proxy and does not capture how a live agent's subsequent steps would change after a veto or backtrack.
 
 ![Component and Representation Ablations](figures/fig3_ablations.png)
-![Held-Out Case Study Trajectory](figures/fig4_case_study_tree.png)
 
 ### 3.3 Feature-Group Ablation & Within-Issue Ranking (Diagnostic)
 To measure which of the 15 Pre-Commit scalar features carry predictive signal, we ran a single-threaded 10-fold LORO ablation on `data/step_features.parquet` (`188,917` steps, `725` repos, `10` LORO folds) using a 1-seed `HistGradientBoostingClassifier(max_depth=5, learning_rate=0.06, max_iter=150, min_samples_leaf=20, random_state=42)` trained to predict `y_unverified_failure` directly. Note that this 1-seed direct diagnostic (`0.7502` OOF AUROC) is distinct from the deployed multi-head `TabularPRMEnsemble`, which scores `1 - p_pass + 0.5 * p_reg` across 5 seeds and achieves `0.6970` LORO AUROC (Section 3.1).

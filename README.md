@@ -41,7 +41,7 @@ Proposed Edit (unified diff)
                     │
                     ▼
 ┌────────────────────────────────────────┐
-│ Compact JSON Artifacts -> FastAPI API  │  Tree-First React + TS Web Lab (<25 MB)
+│ Compact JSON Artifacts -> FastAPI API  │  React + TS Web Lab (<25 MB)
 └────────────────────────────────────────┘
 ```
 
@@ -103,13 +103,13 @@ Foresight Tree Search uses **`-13.6%` (`-4,191` mean tokens**, `26,711` vs. `30,
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
 | `/api/health` | `GET` | Service liveness & artifact/PRM readiness (zero hardware/OS metadata). |
-| `/api/trajectories` | `GET` | List of 15 exported held-out multi-rollout Foresight trees. |
-| `/api/trajectories/{instance_id}` | `GET` | Detailed node-by-node tree for a specific SWE-agent issue. |
+| `/api/trajectories` | `GET` | List of 15 exported held-out recorded multi-rollout trajectories. |
+| `/api/trajectories/{instance_id}` | `GET` | Detailed step-by-step rollout records for a specific SWE-agent issue. |
 | `/api/replays` | `GET` | Side-by-side Unsteered vs. Foresight-Steered offline replay timelines. |
 | `/api/benchmarks` | `GET` | LORO AUROC, risk-coverage curve, 4-way replay metrics, paired CIs, and scaling curve. |
 | `/api/index-repo` | `POST` | Instant Blast-Radius X-Ray: indexes local `.py` files and ranks top 5 riskiest symbols. |
 | `/api/evaluate` | `POST` | Live single-step Pre-Commit `M_pre` evaluation via `PurePythonPRMEnsemble` + AST graph. |
-| `/api/branch-foresight` | `POST` | Mode A: real candidate-diff comparison & deterministic hunk/file ablation tree. |
+| `/api/branch-foresight` | `POST` | Mode A: real candidate-diff comparison & deterministic hunk/file ablation. |
 | `/api/load-github-project` | `POST` | Parallel public GitHub repo/PR loader returning indexed `.py` files, diff, and X-Ray symbols. |
 | `/api/generate-branches` | `POST` | Mode B (BYOK): generates 3 competing LLM unified diffs (`openai`/`gemini`/`groq`/`openrouter`) and prunes them live with Foresight. |
 | `/api/simulate-step` | `POST` | Multi-step controller trace simulator over user-supplied steps & observed test deltas. |

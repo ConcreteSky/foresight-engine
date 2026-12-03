@@ -403,6 +403,7 @@ class TreeNodePayload(BaseModel):
     gate_action: str
     ground_truth_resolved: bool
     diff_excerpt: str = ""
+    explanation: list[str] = Field(default_factory=list)
 
 
 class TrajectoryTreePayload(BaseModel):
@@ -885,6 +886,33 @@ def _call_byok_llm(
     return out
 
 
+def _build_trajectory_payload(item: Mapping[str, Any]) -> TrajectoryTreePayload:
+    """Build a TrajectoryTreePayload with deterministic node explanations."""
+    enriched_nodes: list[TreeNodePayload] = []
+    for node in item.get("nodes", []):
+        node_features = {
+            "ast_parse_ok": node["ast_parse_ok"],
+            "ruff_new_errors": node["ruff_new_errors"],
+            "call_graph_fan_in": node["call_graph_fan_in"],
+            "source_diff_lines": node["source_diff_lines"],
+            "test_diff_lines": node["test_diff_lines"],
+            "step_frac": round(min(1.0, int(node["step_idx"]) / float(MAX_STEP_BUDGET)), 4),
+        }
+        explanation = explain_decision(
+            node_features,
+            {
+                "p_pass": node["p_pass"],
+                "p_reg": node["p_reg"],
+                "sigma": node["sigma"],
+                "value": node["value_pre"],
+            },
+            node["gate_action"],
+            sigma_fork=_DEFAULT_GATING.sigma_fork,
+        )
+        enriched_nodes.append(TreeNodePayload(**{**node, "explanation": explanation}))
+    return TrajectoryTreePayload(**{**item, "nodes": enriched_nodes})
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Execution-Grounded Foresight Engine API",
@@ -923,7 +951,7 @@ def create_app() -> FastAPI:
         return TrajectoriesListResponse(
             data_tier=str(data.get("data_tier", "local_smoke")),
             count=len(items),
-            trajectories=[TrajectoryTreePayload(**item) for item in items],
+            trajectories=[_build_trajectory_payload(item) for item in items],
         )
 
     @app.get("/api/trajectories/{instance_id}", response_model=TrajectoryTreePayload)
@@ -933,7 +961,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="No exported trajectory artifacts found.")
         for item in data.get("trajectories", []):
             if item.get("instance_id") == instance_id:
-                return TrajectoryTreePayload(**item)
+                return _build_trajectory_payload(item)
         raise HTTPException(status_code=404, detail=f"Instance '{instance_id}' not found.")
 
     @app.get("/api/replays")

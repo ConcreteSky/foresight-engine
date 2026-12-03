@@ -30,50 +30,6 @@ const GATING_PRESETS: Record<GatingPreset, { label: string; delta_veto: number; 
   permissive: { label: "Permissive", delta_veto: 0.14, sigma_fork: 0.035 },
 };
 
-const DEFAULT_PROJECT_FILES: Record<string, string> = {
-  "parser/records.py":
-    "def parse_record(raw: str) -> dict:\n    return {'raw': raw.strip()}\n",
-  "api/handler.py":
-    "from parser.records import parse_record\n\ndef handle_request(payload: str):\n    return parse_record(payload)\n",
-  "cli/main.py":
-    "from parser.records import parse_record\n\ndef run_cli(line: str):\n    return parse_record(line)\n",
-  "workers/batch.py":
-    "from parser.records import parse_record\n\ndef process_batch(lines: list[str]):\n    return [parse_record(x) for x in lines]\n",
-};
-
-const DEFAULT_RISKY_SYMBOLS: RiskySymbolEntry[] = [
-  {
-    symbol: "parse_record",
-    file: "parser/records.py",
-    caller_count: 3,
-    callers: ["api/handler.py", "cli/main.py", "workers/batch.py"],
-    complexity: 1,
-  },
-];
-
-const DEFAULT_DIFF = [
-  "diff --git a/parser/records.py b/parser/records.py",
-  "--- a/parser/records.py",
-  "+++ b/parser/records.py",
-  "@@ -1,2 +1,4 @@",
-  " def parse_record(raw: str) -> dict:",
-  "+    if not raw or not raw.strip():",
-  "+        return {}",
-  "     return {'raw': raw.strip()}",
-  "diff --git a/tests/test_records.py b/tests/test_records.py",
-  "--- /dev/null",
-  "+++ b/tests/test_records.py",
-  "@@ -0,0 +1,5 @@",
-  "+from parser.records import parse_record",
-  "+",
-  "+def test_empty_record():",
-  "+    assert parse_record('') == {}",
-  "+    assert parse_record('   ') == {}",
-].join("\n");
-
-const DEFAULT_ISSUE =
-  "Handle empty whitespace strings in parse_record without breaking api/cli/worker callers.";
-
 export function formatUserError(rawMessage: string, status?: number): string {
   const msg = (rawMessage || "").trim();
   const lower = msg.toLowerCase();
@@ -129,7 +85,7 @@ export function formatUserError(rawMessage: string, status?: number): string {
     lower.includes("provide at least one unified diff") ||
     lower.includes("enter at least one unified diff")
   ) {
-    return "Provide a Python diff or click Try Example (handwritten) to run Foresight.";
+    return "Load code in Step 1 and provide a Python unified diff in Step 2 to run Foresight.";
   }
   if (
     msg === "malformed_diff" ||
@@ -185,17 +141,83 @@ const PROVIDER_PLACEHOLDERS: Record<BYOKProvider, string> = {
   openrouter: "openai/gpt-4o-mini",
 };
 
+type Step1Source = "github" | "folder" | "swebench";
+
+interface WebkitEntryLike {
+  isFile: boolean;
+  isDirectory: boolean;
+  fullPath?: string;
+  file?: (cb: (f: File) => void) => void;
+  createReader?: () => { readEntries: (cb: (entries: WebkitEntryLike[]) => void) => void };
+}
+
+function buildFilesFromDiff(diffText: string, repo: string): Record<string, string> {
+  const paths: string[] = [];
+  for (const line of diffText.split(/\r?\n/)) {
+    if (line.startsWith("+++ ")) {
+      const p = line.slice(4).trim().replace(/^b\//, "");
+      if (p && p !== "/dev/null" && p.endsWith(".py") && !paths.includes(p)) {
+        paths.push(p);
+      }
+    } else if (line.startsWith("diff --git ")) {
+      const parts = line.split(/\s+/);
+      const p = parts[3]?.replace(/^b\//, "");
+      if (p && p.endsWith(".py") && !paths.includes(p)) {
+        paths.push(p);
+      }
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const p of paths.slice(0, 8)) {
+    out[p] = `# Recorded SWE-bench snapshot for ${p}\n`;
+  }
+  if (Object.keys(out).length === 0) {
+    const safeRepo = (repo || "swe-bench").replace(/[^A-Za-z0-9_.-]+/g, "_");
+    out[`${safeRepo}/recorded_snapshot.py`] = "# Recorded SWE-bench snapshot (diff excerpt loaded)\n";
+  }
+  return out;
+}
+
+async function readAllDirectoryEntries(
+  reader: NonNullable<WebkitEntryLike["createReader"]> extends () => infer R ? R : never
+): Promise<WebkitEntryLike[]> {
+  const all: WebkitEntryLike[] = [];
+  while (true) {
+    const batch = await new Promise<WebkitEntryLike[]>((resolve) => reader.readEntries(resolve));
+    if (!batch.length) break;
+    all.push(...batch);
+  }
+  return all;
+}
+
+async function collectEntryFiles(entry: WebkitEntryLike): Promise<Array<{ relPath: string; file: File }>> {
+  if (entry.isFile && entry.file) {
+    const f = await new Promise<File>((resolve) => entry.file!(resolve));
+    const rel = (entry.fullPath || f.name).replace(/^\/+/, "");
+    return [{ relPath: rel, file: f }];
+  }
+  if (entry.isDirectory && entry.createReader) {
+    const entries = await readAllDirectoryEntries(entry.createReader());
+    const nested = await Promise.all(entries.map((child) => collectEntryFiles(child)));
+    return nested.flat();
+  }
+  return [];
+}
+
 export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibratedThresholds }) => {
+  const [step1Source, setStep1Source] = useState<Step1Source>("github");
   const [mode, setMode] = useState<"compare" | "byok">("compare");
-  const [projectName, setProjectName] = useState<string>("Workspace (4 .py files)");
-  const [issue, setIssue] = useState<string>(DEFAULT_ISSUE);
-  const [files, setFiles] = useState<Record<string, string>>(DEFAULT_PROJECT_FILES);
-  const [activeFile, setActiveFile] = useState<string>(Object.keys(DEFAULT_PROJECT_FILES)[0]);
-  const [riskySymbols, setRiskySymbols] = useState<RiskySymbolEntry[]>(DEFAULT_RISKY_SYMBOLS);
+  const [projectName, setProjectName] = useState<string>("");
+  const [issue, setIssue] = useState<string>("");
+  const [files, setFiles] = useState<Record<string, string>>({});
+  const [activeFile, setActiveFile] = useState<string>("");
+  const [riskySymbols, setRiskySymbols] = useState<RiskySymbolEntry[]>([]);
+  const [selectedSweId, setSelectedSweId] = useState<string>("");
+  const [isDraggingFolder, setIsDraggingFolder] = useState<boolean>(false);
 
   // Mode A: 1-3 real candidate patches (when 1 patch, backend runs real hunk/file ablation)
   const [patches, setPatches] = useState<CandidateDiffPayload[]>([
-    { id: "branch_1", label: "Patch A", proposed_diff: DEFAULT_DIFF },
+    { id: "branch_1", label: "Patch A", proposed_diff: "" },
   ]);
   const [activePatchIdx, setActivePatchIdx] = useState<number>(0);
 
@@ -218,7 +240,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
   );
 
   const [gatingPreset, setGatingPreset] = useState<GatingPreset>("calibrated");
-  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [deltaVeto, setDeltaVeto] = useState<number>(presets.calibrated.delta_veto);
   const [sigmaFork, setSigmaFork] = useState<number>(presets.calibrated.sigma_fork);
   const [tokenBudget, setTokenBudget] = useState<number>(40000);
@@ -231,19 +252,17 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     }
   }, [calibratedThresholds, gatingPreset]);
 
-  // Ingestion & drawer state
+  // Ingestion state
   const [githubUrl, setGithubUrl] = useState<string>("");
   const [githubError, setGithubError] = useState<string | null>(null);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
   const [ingesting, setIngesting] = useState<boolean>(false);
-  const [showSweSamples, setShowSweSamples] = useState<boolean>(false);
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
 
   // Branching execution state + Run Delta tracking
   const [result, setResult] = useState<BranchForesightResponsePayload | null>(null);
   const [prevSummary, setPrevSummary] = useState<BranchForesightResponsePayload["summary"] | null>(null);
   const [runCount, setRunCount] = useState<number>(0);
-  const [dirty, setDirty] = useState<boolean>(true);
+  const [dirty, setDirty] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -255,6 +274,19 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
 
   const markDirty = () => setDirty(true);
   const activePatch = patches[activePatchIdx] ?? patches[0];
+  const fileKeys = useMemo(() => Object.keys(files).sort(), [files]);
+  const hasCode = fileKeys.length > 0;
+  const hasDiff = patches.some((p) => p.proposed_diff.trim().length > 0);
+  const activeStep: 1 | 2 | 3 = result !== null ? 3 : !hasCode ? 1 : mode === "byok" || hasDiff ? 3 : 2;
+  const runDisabled = loading || ingesting || !hasCode || (mode === "compare" && !hasDiff);
+  const runDisabledReason =
+    !loading && !ingesting
+      ? !hasCode
+        ? "Load code in Step 1 first."
+        : mode === "compare" && !hasDiff
+          ? "Paste a diff in Step 2 to run."
+          : null
+      : null;
 
   const applyGatingPreset = (preset: GatingPreset) => {
     hasManualThresholdEditRef.current = false;
@@ -295,9 +327,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
   };
 
   const handleTestRiskySymbol = (entry: RiskySymbolEntry) => {
-    if (files[entry.file] !== undefined) {
-      setActiveFile(entry.file);
-    }
     const src = files[entry.file] ?? "";
     const lines = src.split("\n");
     const defLineIdx = Math.max(
@@ -317,7 +346,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
       prev.map((p, i) => (i === activePatchIdx ? { ...p, proposed_diff: seededDiff } : p))
     );
     setIssue(`Safely update ${entry.symbol} in ${entry.file} (${entry.caller_count} caller files)`);
-    setDrawerOpen(true);
+    setError(null);
     markDirty();
   };
 
@@ -374,36 +403,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     );
   };
 
-  const handleTryExample = async () => {
-    setMode("compare");
-    setProjectName("Handwritten Example (4 .py files)");
-    setIssue(DEFAULT_ISSUE);
-    setFiles(DEFAULT_PROJECT_FILES);
-    setActiveFile("parser/records.py");
-    setRiskySymbols(DEFAULT_RISKY_SYMBOLS);
-    setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: DEFAULT_DIFF }]);
-    setActivePatchIdx(0);
-    setGithubError(null);
-    setIngestStatus(null);
-    await executeForesight(() =>
-      runBranchForesight({
-        issue_description: DEFAULT_ISSUE,
-        repo_files: DEFAULT_PROJECT_FILES,
-        proposed_diff: DEFAULT_DIFF,
-        gating: {
-          delta_veto: deltaVeto,
-          sigma_fork: sigmaFork,
-          token_budget: tokenBudget,
-        },
-        backtrack: {
-          gamma_fail: 0.25,
-          delta_hyst: 0.06,
-          n_max: 2,
-        },
-      })
-    );
-  };
-
   const handleGenerateLiveBranches = async () => {
     if (!apiKey.trim() || apiKey.trim().length < 8) {
       setError(formatUserError("bad_byok_key"));
@@ -426,33 +425,30 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
   };
 
   // 1. Local Python Folder Upload + Instant Blast-Radius X-Ray via POST /api/index-repo
-  const handleFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || !fileList.length) return;
+  const ingestFolderEntries = async (entries: Array<{ relPath: string; file: File }>) => {
+    if (!entries.length) return;
     setIngesting(true);
+    setError(null);
+    setGithubError(null);
     setIngestStatus("Reading local Python folder & computing Blast-Radius X-Ray…");
     const loaded: Record<string, string> = {};
     let loadedDiff = "";
     let totalBytes = 0;
 
-    const arr = Array.from(fileList);
-    for (const f of arr) {
-      const rel = ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name).replace(
-        /^[^/]+\//,
-        ""
-      );
+    for (const item of entries) {
+      const rel = item.relPath.replace(/^[^/]+\//, "");
       if (rel.includes("node_modules") || rel.includes(".venv") || rel.includes("__pycache__")) {
         continue;
       }
-      if ((rel.endsWith(".diff") || rel.endsWith(".patch")) && !loadedDiff && f.size < 140000) {
-        loadedDiff = await f.text();
+      if ((rel.endsWith(".diff") || rel.endsWith(".patch")) && !loadedDiff && item.file.size < 140000) {
+        loadedDiff = await item.file.text();
         continue;
       }
       if (!rel.endsWith(".py") || Object.keys(loaded).length >= 40) continue;
-      if (f.size > 45000 || totalBytes + f.size > 380000) continue;
-      const text = await f.text();
+      if (item.file.size > 45000 || totalBytes + item.file.size > 380000) continue;
+      const text = await item.file.text();
       loaded[rel] = text;
-      totalBytes += f.size;
+      totalBytes += item.file.size;
     }
 
     const keys = Object.keys(loaded).sort();
@@ -462,15 +458,16 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
       return;
     }
 
-    const rootFolder =
-      ((arr[0] as File & { webkitRelativePath?: string }).webkitRelativePath || "local-project").split("/")[0];
+    const rootFolder = (entries[0].relPath || "local-project").split("/")[0];
     setProjectName(`${rootFolder} (${keys.length} .py files)`);
     setFiles(loaded);
-    setActiveFile(keys[0]);
-    if (loadedDiff) {
-      setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: loadedDiff }]);
-      setActivePatchIdx(0);
-    }
+    setActiveFile("");
+    setSelectedSweId("");
+    setResult(null);
+    setSelectedNodeId(null);
+    setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: loadedDiff }]);
+    setActivePatchIdx(0);
+
     try {
       const xray = await indexRepoFiles(loaded);
       setRiskySymbols(xray.top_risky_symbols);
@@ -483,6 +480,40 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     }
     setDirty(true);
     setIngesting(false);
+  };
+
+  const handleFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || !fileList.length) return;
+    const entries = Array.from(fileList).map((f) => ({
+      relPath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+      file: f,
+    }));
+    await ingestFolderEntries(entries);
+  };
+
+  const handleFolderDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    setIsDraggingFolder(false);
+    const items = Array.from(e.dataTransfer.items ?? []);
+    const webkitEntries = items
+      .map(
+        (item) =>
+          (item.webkitGetAsEntry?.() as unknown as WebkitEntryLike | null | undefined) ?? null
+      )
+      .filter((entry): entry is WebkitEntryLike => entry !== null);
+
+    if (webkitEntries.length > 0) {
+      const collected = (await Promise.all(webkitEntries.map((entry) => collectEntryFiles(entry)))).flat();
+      await ingestFolderEntries(collected);
+      return;
+    }
+
+    const droppedFiles = Array.from(e.dataTransfer.files ?? []).map((f) => ({
+      relPath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+      file: f,
+    }));
+    await ingestFolderEntries(droppedFiles);
   };
 
   // 2. Public GitHub Repo or PR URL Loader + Instant Blast-Radius X-Ray
@@ -510,24 +541,20 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     setError(null);
     try {
       const data = await loadGitHubProject(trimmed);
-      const keys = Object.keys(data.files).sort();
       setProjectName(
         `${data.repo}${data.pr_number ? ` #${data.pr_number}` : ""} (${data.total_files_indexed} .py)`
       );
       setFiles(data.files);
-      setActiveFile(keys[0] ?? "");
-      if (data.diff) {
-        setPatches([{ id: "branch_1", label: "PR Diff", proposed_diff: data.diff }]);
-        setActivePatchIdx(0);
-      }
+      setActiveFile("");
+      setSelectedSweId("");
+      setResult(null);
+      setSelectedNodeId(null);
+      setPatches([{ id: "branch_1", label: data.diff ? "PR Diff" : "Patch A", proposed_diff: data.diff || "" }]);
+      setActivePatchIdx(0);
       setIssue(
-        data.pr_number
-          ? `Evaluate GitHub PR #${data.pr_number} on ${data.repo}`
-          : `Evaluate edit on ${data.repo} (${data.ast_summary.total_defined_symbols} symbols indexed)`
+        data.pr_number ? `Evaluate GitHub PR #${data.pr_number} on ${data.repo}` : ""
       );
-      if (data.top_risky_symbols) {
-        setRiskySymbols(data.top_risky_symbols);
-      }
+      setRiskySymbols(data.top_risky_symbols ?? []);
       setIngestStatus(
         `Indexed ${data.total_files_indexed} .py files · ${data.ast_summary.cross_file_edges} import-qualified AST edges`
       );
@@ -541,20 +568,27 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
     }
   };
 
-  // 3. Secondary Quick-Start: Real held-out SWE-agent issue snapshot
+  // 3. Recorded SWE-bench case loader (clears stale X-Ray symbols & sets clean file entry from diff)
   const handleLoadSweIssue = (instId: string) => {
+    setSelectedSweId(instId);
+    if (!instId) return;
     const found = trajectories.find((t) => t.instance_id === instId);
     if (!found) return;
     const nodeWithDiff = found.nodes.find((n) => n.diff_excerpt.trim().length > 10) ?? found.nodes[0];
+    const diffText = nodeWithDiff?.diff_excerpt ?? "";
     setProjectName(`SWE-bench: ${found.instance_id}`);
-    setIssue(`Held-out issue ${found.instance_id} on ${found.repo}: ${nodeWithDiff?.action_summary ?? ""}`);
-    if (nodeWithDiff?.diff_excerpt) {
-      setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: nodeWithDiff.diff_excerpt }]);
-      setActivePatchIdx(0);
-    }
-    setIngestStatus(`Loaded real held-out SWE-agent issue ${found.instance_id}. Click Run Foresight.`);
+    setFiles(buildFilesFromDiff(diffText, found.repo));
+    setActiveFile("");
+    setRiskySymbols([]);
+    setResult(null);
+    setSelectedNodeId(null);
+    setError(null);
+    setGithubError(null);
+    setIssue(`Recorded SWE-bench case ${found.instance_id} (${found.repo}): ${nodeWithDiff?.action_summary ?? ""}`);
+    setPatches([{ id: "branch_1", label: "Patch A", proposed_diff: diffText }]);
+    setActivePatchIdx(0);
+    setIngestStatus(`Loaded recorded SWE-bench case ${found.instance_id} (not a live repo index).`);
     setDirty(true);
-    setShowSweSamples(false);
   };
 
   const copyText = async (key: string, text: string) => {
@@ -659,143 +693,222 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
   }, [result, prevSummary, runCount]);
 
   return (
-    <div>
-      {/* 1. Top Project & Action Bar (Single Slim Row) */}
-      <section className="action-bar" aria-label="Project and Action Bar">
-        <label className="btn-secondary" style={{ cursor: "pointer", padding: "6px 11px" }}>
-          Drop Python Folder
-          <input
-            type="file"
-            multiple
-            webkitdirectory=""
-            onChange={(e) => void handleFolderUpload(e)}
-            hidden
-          />
-        </label>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* Slim 3-Step Indicator */}
+      <nav
+        data-testid="step-indicator"
+        aria-label="Foresight workflow steps"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+          gap: 8,
+        }}
+      >
+        {[
+          { num: 1 as const, label: "1 Load code" },
+          { num: 2 as const, label: "2 Add the change" },
+          { num: 3 as const, label: "3 Run" },
+        ].map((step) => {
+          const isActive = activeStep === step.num;
+          const isCompleted = activeStep > step.num || (step.num === 3 && result !== null);
+          return (
+            <div
+              key={step.num}
+              data-active={isActive ? "true" : "false"}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 12px",
+                background: isActive ? "var(--bg-elevated)" : "var(--bg-surface)",
+                border: isActive ? "1px solid var(--ink-white)" : "1px solid var(--pencil-faint)",
+                borderRadius: 2,
+                fontSize: "0.84rem",
+                fontWeight: isActive ? 600 : 500,
+                color: isActive
+                  ? "var(--ink-white)"
+                  : isCompleted
+                    ? "var(--pencil-bright)"
+                    : "var(--pencil-mid)",
+              }}
+            >
+              {isActive && <span className="fremen-dot" />}
+              <span>{step.label}</span>
+            </div>
+          );
+        })}
+      </nav>
 
-        <input
-          aria-label="Public GitHub repository or PR URL"
-          type="url"
-          className="text-input"
-          style={{ flex: "1 1 200px", minWidth: 0, padding: "6px 9px" }}
-          placeholder="https://github.com/owner/repo or /pull/123"
-          value={githubUrl}
-          onChange={(e) => {
-            setGithubUrl(e.target.value);
-            if (githubError) setGithubError(null);
+      {/* Step 1 — Load code */}
+      <section className="panel" aria-label="Step 1: Load code">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            marginBottom: 10,
           }}
-        />
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={ingesting || loading}
-          onClick={() => void handleLoadGitHub()}
         >
-          {ingesting ? "Indexing…" : "Load PR / Repo"}
-        </button>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={loading || ingesting}
-          title="Load built-in handwritten example (not a recorded run) and evaluate immediately"
-          onClick={() => void handleTryExample()}
-        >
-          Try Example (handwritten)
-        </button>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => setShowSweSamples((s) => !s)}
-        >
-          Real SWE-bench Sample ▾
-        </button>
-
-        <div style={{ display: "inline-flex", gap: 4 }}>
-          <button
-            type="button"
-            className={`file-tab ${mode === "compare" ? "active" : ""}`}
-            onClick={() => {
-              setMode("compare");
-              setError(null);
-            }}
-          >
-            Compare Diffs
-          </button>
-          <button
-            type="button"
-            className={`file-tab ${mode === "byok" ? "active" : ""}`}
-            onClick={() => {
-              setMode("byok");
-              setError(null);
-            }}
-          >
-            Live LLM (BYOK)
-          </button>
+          <span className="field-label" style={{ margin: 0 }}>
+            1. Load code
+          </span>
+          {hasCode && (
+            <span className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+              {projectName}
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          className="btn-primary"
-          style={{ padding: "7px 16px", fontSize: "0.82rem", marginLeft: "auto" }}
-          disabled={loading || ingesting}
-          onClick={() =>
-            void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
-          }
-        >
-          {dirty && !loading && <span className="fremen-dot" />}
-          <span>
-            {loading
-              ? mode === "byok"
-                ? "Generating…"
-                : "Running…"
-              : mode === "byok"
-                ? "Generate & Prune 3 Branches"
-                : "Run Foresight"}
-          </span>
-        </button>
+        <div className="segment-toggle" role="group" aria-label="Code source" style={{ marginBottom: 10 }}>
+          {(
+            [
+              { key: "github", label: "GitHub PR or repo URL" },
+              { key: "folder", label: "Drop a Python folder" },
+              { key: "swebench", label: "Recorded SWE-bench case" },
+            ] as Array<{ key: Step1Source; label: string }>
+          ).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`segment-btn ${step1Source === opt.key ? "active" : ""}`}
+              onClick={() => setStep1Source(opt.key)}
+            >
+              {step1Source === opt.key && <span className="fremen-dot" />}
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
 
-        {githubError && (
-          <div className="error-banner github-error-banner" role="alert" data-testid="github-error">
-            {githubError}
+        {step1Source === "github" && (
+          <div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                aria-label="Public GitHub repository or PR URL"
+                type="url"
+                className="text-input"
+                style={{ flex: "1 1 260px", minWidth: 0 }}
+                placeholder="https://github.com/owner/repo or /pull/123"
+                value={githubUrl}
+                onChange={(e) => {
+                  setGithubUrl(e.target.value);
+                  if (githubError) setGithubError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleLoadGitHub();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={ingesting || loading}
+                onClick={() => void handleLoadGitHub()}
+              >
+                {ingesting ? "Loading…" : "Load"}
+              </button>
+            </div>
+            {githubError && (
+              <div
+                className="error-banner"
+                role="alert"
+                data-testid="github-error"
+                style={{ marginTop: 8, marginBottom: 0 }}
+              >
+                {githubError}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step1Source === "folder" && (
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingFolder(true);
+            }}
+            onDragLeave={() => setIsDraggingFolder(false)}
+            onDrop={(e) => void handleFolderDrop(e)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+              padding: "12px 14px",
+              background: isDraggingFolder ? "var(--bg-elevated)" : "var(--bg-input)",
+              border: `1px dashed ${isDraggingFolder ? "var(--ink-white)" : "var(--pencil-line)"}`,
+              borderRadius: 2,
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: "0.84rem", color: "var(--ink-body)" }}>
+              Drop a Python folder here or click to browse
+              <span className="mono" style={{ display: "block", fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 2 }}>
+                Reads up to 40 .py files (380 KB max) locally in your browser.
+              </span>
+            </div>
+            <span className="btn-secondary">Browse folder</span>
+            <input
+              aria-label="Drop a Python folder"
+              type="file"
+              multiple
+              webkitdirectory=""
+              onChange={(e) => void handleFolderUpload(e)}
+              hidden
+            />
+          </label>
+        )}
+
+        {step1Source === "swebench" && (
+          <div>
+            <label
+              htmlFor="swebench-select"
+              className="field-label"
+              style={{ textTransform: "none", letterSpacing: 0 }}
+            >
+              Recorded SWE-bench data (not a live run)
+            </label>
+            <select
+              id="swebench-select"
+              aria-label="Recorded SWE-bench data (not a live run)"
+              value={selectedSweId}
+              onChange={(e) => handleLoadSweIssue(e.target.value)}
+            >
+              <option value="">
+                {trajectories.length > 0
+                  ? "Choose a recorded SWE-bench case..."
+                  : "No recorded SWE-bench cases loaded"}
+              </option>
+              {trajectories.map((t) => (
+                <option key={t.instance_id} value={t.instance_id}>
+                  {t.instance_id} ({t.repo})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {ingestStatus && (
+          <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginTop: 8 }}>
+            {ingestStatus}
           </div>
         )}
       </section>
 
-      {showSweSamples && trajectories.length > 0 && (
-        <div
-          className="xray-strip"
-          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}
-        >
-          <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
-            Held-out SWE-agent issues:
-          </span>
-          {trajectories.slice(0, 5).map((t) => (
-            <button
-              key={t.instance_id}
-              type="button"
-              className="file-tab"
-              onClick={() => handleLoadSweIssue(t.instance_id)}
-            >
-              {t.instance_id} ({t.repo})
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* 1b. Instant Blast-Radius X-Ray Strip */}
-      {riskySymbols.length > 0 && (
-        <section className="xray-strip" data-testid="blast-radius-xray">
+      {/* Blast-Radius X-Ray (appears ONLY after code is loaded and symbols exist) */}
+      {hasCode && riskySymbols.length > 0 && (
+        <section className="xray-strip" data-testid="blast-radius-xray" style={{ marginBottom: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span className="field-label" style={{ margin: 0 }}>
-              Blast-Radius X-Ray · Top Riskiest Symbols in {projectName}
+            <span
+              className="field-label"
+              style={{ margin: 0, textTransform: "none", letterSpacing: 0, fontSize: "0.86rem", color: "var(--ink-white)", fontWeight: 600 }}
+            >
+              Functions most likely to affect other files if changed
             </span>
-            {ingestStatus && (
-              <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
-                {ingestStatus}
-              </span>
-            )}
           </div>
           <div className="xray-list">
             {riskySymbols.slice(0, 5).map((sym) => (
@@ -804,7 +917,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                   <div
                     className="mono"
                     style={{
-                      fontSize: "0.78rem",
+                      fontSize: "0.82rem",
                       color: "var(--ink-white)",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -813,8 +926,8 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                   >
                     {sym.symbol}()
                   </div>
-                  <div className="mono" style={{ fontSize: "0.69rem", color: "var(--pencil-mid)" }}>
-                    {sym.file} · {sym.caller_count} caller(s) · cc {sym.complexity}
+                  <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+                    {sym.file} · {sym.caller_count} {sym.caller_count === 1 ? "caller" : "callers"}
                   </div>
                 </div>
                 <button
@@ -831,88 +944,394 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
         </section>
       )}
 
-      {/* 2. Centerpiece — Full-Width Live Foresight Branching Tree Canvas */}
-      <section className="tree-canvas-panel">
-        {result && (
-          <>
-            <VerdictBox result={result} />
-            <DetailsPanel
-              node={resolvePrimaryNode(result)}
-              deltaVeto={deltaVeto}
-              sigmaFork={sigmaFork}
-              tokenBudget={tokenBudget}
-            />
-          </>
-        )}
-
-        {deltaMessage && (
-          <div className="delta-bar" data-testid="run-delta-bar" style={{ marginBottom: 12 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <span className="fremen-dot" />
-              <span>{deltaMessage}</span>
-            </span>
-            {dirty && (
-              <span className="dirty-pill">
-                <span className="fremen-dot" /> Unsaved changes — click{" "}
-                {mode === "byok" ? "Generate & Prune" : "Run Foresight"}
-              </span>
+      {/* Step 2 — Add the change (appears ONLY after code is loaded) */}
+      {hasCode && (
+        <section className="panel" aria-label="Step 2: Add the change">
+          <div className="field-group">
+            <label htmlFor="loaded-file-select" className="field-label">
+              2. Add the change
+            </label>
+            <select
+              id="loaded-file-select"
+              aria-label="Inspect a loaded Python file"
+              value={activeFile}
+              onChange={(e) => setActiveFile(e.target.value)}
+            >
+              <option value="">
+                Inspect a loaded .py file (optional · {fileKeys.length} loaded)
+              </option>
+              {fileKeys.map((fname) => (
+                <option key={fname} value={fname}>
+                  {fname}
+                </option>
+              ))}
+            </select>
+            {activeFile && files[activeFile] !== undefined && (
+              <textarea
+                aria-label="Project Python file editor"
+                className="code-editor"
+                style={{ marginTop: 8 }}
+                rows={5}
+                value={files[activeFile]}
+                onChange={(e) => {
+                  setFiles({ ...files, [activeFile]: e.target.value });
+                  markDirty();
+                }}
+              />
             )}
           </div>
-        )}
+
+          {mode === "compare" ? (
+            <div className="field-group">
+              <label htmlFor="diff-editor" className="field-label">
+                Proposed change (unified diff)
+              </label>
+              {patches.length > 1 && (
+                <div className="file-tabs" style={{ marginBottom: 6 }}>
+                  {patches.map((p, idx) => (
+                    <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`file-tab ${activePatchIdx === idx ? "active" : ""}`}
+                        onClick={() => setActivePatchIdx(idx)}
+                      >
+                        {p.label}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${p.label}`}
+                        className="file-tab"
+                        style={{ padding: "2px 6px" }}
+                        onClick={() => handleRemovePatchTab(idx)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <textarea
+                id="diff-editor"
+                className="code-editor"
+                rows={6}
+                placeholder="Paste a unified diff (--- / +++ / @@ lines)..."
+                value={activePatch?.proposed_diff ?? ""}
+                onChange={(e) => updateActivePatchDiff(e.target.value)}
+              />
+            </div>
+          ) : (
+            <div
+              className="mono"
+              style={{ fontSize: "0.76rem", color: "var(--pencil-light)", marginBottom: 14 }}
+            >
+              Live LLM (BYOK) mode active — Foresight will generate and prune 3 competing diffs from your loaded files.
+            </div>
+          )}
+
+          <div className="field-group" style={{ marginBottom: 0 }}>
+            <label
+              htmlFor="issue-input"
+              className="field-label"
+              style={{ textTransform: "none", letterSpacing: 0 }}
+            >
+              What is the agent trying to fix?
+            </label>
+            <input
+              id="issue-input"
+              type="text"
+              className="text-input"
+              placeholder="Optional: describe the bug or goal"
+              value={issue}
+              onChange={(e) => {
+                setIssue(e.target.value);
+                markDirty();
+              }}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Step 3 — Run + Collapsed Advanced */}
+      <section className="panel" aria-label="Step 3: Run">
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={runDisabled}
+            onClick={() =>
+              void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
+            }
+          >
+            {dirty && !loading && !runDisabled && <span className="fremen-dot" />}
+            <span>
+              {loading
+                ? mode === "byok"
+                  ? "Generating…"
+                  : "Running…"
+                : mode === "byok"
+                  ? "Generate & Prune 3 Branches"
+                  : "Run Foresight"}
+            </span>
+          </button>
+          {runDisabledReason && (
+            <span style={{ fontSize: "0.82rem", color: "var(--pencil-light)" }}>
+              {runDisabledReason}
+            </span>
+          )}
+        </div>
 
         {error && (
-          <div className="error-banner" role="alert" data-testid="run-error">
+          <div className="error-banner" role="alert" data-testid="run-error" style={{ marginTop: 10, marginBottom: 0 }}>
             {error}
           </div>
         )}
 
-        {!result ? (
-          <div style={{ padding: "26px 12px", textAlign: "center" }}>
-            <p style={{ margin: "0 0 6px", color: "var(--ink-white)", fontWeight: 500 }}>
-              Full-Width Foresight Branching Canvas ({Object.keys(files).length} Python files indexed)
-            </p>
-            <p style={{ margin: "0 0 16px", color: "var(--pencil-light)", fontSize: "0.84rem" }}>
-              {mode === "compare"
-                ? "Click Try Example (handwritten) for a built-in handwritten example (not a recorded run) or Run Foresight to evaluate your diff."
-                : "Enter your LLM API key below and click Generate & Prune 3 Branches to evaluate 3 live competing diffs."}
-            </p>
-            <div style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={loading || ingesting}
-                onClick={() =>
-                  void (mode === "compare" ? handleRunForesight() : handleGenerateLiveBranches())
-                }
-              >
-                <span className="fremen-dot" />
-                <span>
-                  {loading
-                    ? mode === "byok"
-                      ? "Generating…"
-                      : "Running…"
-                    : mode === "byok"
-                      ? "Generate & Prune 3 Branches"
-                      : "Run Foresight"}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={loading || ingesting}
-                onClick={() => void handleTryExample()}
-              >
-                Try Example (handwritten)
-              </button>
+        <details className="details-panel" data-testid="advanced-panel" style={{ marginTop: 12, marginBottom: 0 }}>
+          <summary className="details-summary">Advanced</summary>
+          <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 14 }}>
+            <div>
+              <span className="field-label">Evaluation Mode</span>
+              <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={`file-tab ${mode === "compare" ? "active" : ""}`}
+                  onClick={() => {
+                    setMode("compare");
+                    setError(null);
+                  }}
+                >
+                  Compare Diffs
+                </button>
+                <button
+                  type="button"
+                  className={`file-tab ${mode === "byok" ? "active" : ""}`}
+                  onClick={() => {
+                    setMode("byok");
+                    setError(null);
+                  }}
+                >
+                  Live LLM (BYOK)
+                </button>
+              </div>
+            </div>
+
+            {mode === "compare" ? (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Compare extra patches ({patches.length}/3)
+                  </span>
+                  {patches.length < 3 && (
+                    <button type="button" className="file-tab" onClick={handleAddPatchTab}>
+                      + Patch {patches.length === 1 ? "B" : "C"}
+                    </button>
+                  )}
+                </div>
+                <div className="file-tabs" style={{ marginBottom: 0 }}>
+                  {patches.map((p, idx) => (
+                    <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`file-tab ${activePatchIdx === idx ? "active" : ""}`}
+                        onClick={() => setActivePatchIdx(idx)}
+                      >
+                        {p.label}
+                      </button>
+                      {patches.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p.label}`}
+                          className="file-tab"
+                          style={{ padding: "2px 6px" }}
+                          onClick={() => handleRemovePatchTab(idx)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <span className="field-label">BYOK LLM Provider (3 Live Competing Diffs)</span>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                    gap: 8,
+                    marginBottom: 8,
+                  }}
+                >
+                  <select
+                    aria-label="LLM provider"
+                    className="text-input"
+                    value={provider}
+                    onChange={(e) => {
+                      setProvider(e.target.value as BYOKProvider);
+                      markDirty();
+                    }}
+                  >
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="groq">Groq</option>
+                    <option value="openrouter">OpenRouter</option>
+                  </select>
+                  <input
+                    aria-label="Optional model name"
+                    type="text"
+                    className="text-input"
+                    placeholder={`Model (default: ${PROVIDER_PLACEHOLDERS[provider]})`}
+                    value={modelName}
+                    onChange={(e) => {
+                      setModelName(e.target.value);
+                      markDirty();
+                    }}
+                  />
+                </div>
+                <input
+                  aria-label="Provider API key"
+                  type="password"
+                  autoComplete="off"
+                  className="text-input"
+                  placeholder={`Paste your ${provider} API key`}
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value);
+                    markDirty();
+                  }}
+                />
+                <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)", marginTop: 6 }}>
+                  Key stays in memory for this request only; never stored.
+                </div>
+              </div>
+            )}
+
+            <div>
+              <span className="field-label">Gating Sensitivity</span>
+              <div className="segment-toggle" role="group" aria-label="Gating sensitivity mode">
+                {(["strict", "calibrated", "permissive"] as GatingPreset[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`segment-btn ${gatingPreset === key ? "active" : ""}`}
+                    onClick={() => applyGatingPreset(key)}
+                  >
+                    {gatingPreset === key && <span className="fremen-dot" />}
+                    <span>{GATING_PRESETS[key].label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)", marginBottom: 8 }}>
+                Thresholds: δ={deltaVeto.toFixed(4)}, σ={sigmaFork.toFixed(4)}, {(tokenBudget / 1000).toFixed(0)}k
+              </div>
+              <div className="slider-grid" style={{ marginBottom: 0 }}>
+                <div className="slider-box">
+                  <div className="slider-head">
+                    <label htmlFor="delta-veto-slider">δ_veto</label>
+                    <span className="mono" style={{ color: "var(--ink-white)" }}>
+                      {deltaVeto.toFixed(4)}
+                    </span>
+                  </div>
+                  <input
+                    id="delta-veto-slider"
+                    type="range"
+                    min={0.01}
+                    max={0.35}
+                    step={0.005}
+                    value={deltaVeto}
+                    onChange={(e) => {
+                      hasManualThresholdEditRef.current = true;
+                      setDeltaVeto(Number(e.target.value));
+                      markDirty();
+                    }}
+                  />
+                </div>
+
+                <div className="slider-box">
+                  <div className="slider-head">
+                    <label htmlFor="sigma-fork-slider">σ_fork</label>
+                    <span className="mono" style={{ color: "var(--ink-white)" }}>
+                      {sigmaFork.toFixed(4)}
+                    </span>
+                  </div>
+                  <input
+                    id="sigma-fork-slider"
+                    type="range"
+                    min={0.002}
+                    max={0.2}
+                    step={0.002}
+                    value={sigmaFork}
+                    onChange={(e) => {
+                      hasManualThresholdEditRef.current = true;
+                      setSigmaFork(Number(e.target.value));
+                      markDirty();
+                    }}
+                  />
+                </div>
+
+                <div className="slider-box">
+                  <div className="slider-head">
+                    <label htmlFor="budget-slider">Budget</label>
+                    <span className="mono" style={{ color: "var(--ink-white)" }}>
+                      {(tokenBudget / 1000).toFixed(0)}k
+                    </span>
+                  </div>
+                  <input
+                    id="budget-slider"
+                    type="range"
+                    min={10000}
+                    max={80000}
+                    step={2000}
+                    value={tokenBudget}
+                    onChange={(e) => {
+                      setTokenBudget(Number(e.target.value));
+                      markDirty();
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
-        ) : (
-          <>
+        </details>
+      </section>
+
+      {/* Result View (NONE of these exist in the DOM before a run!) */}
+      {result && (
+        <>
+          <VerdictBox result={result} />
+
+          <DetailsPanel
+            node={resolvePrimaryNode(result)}
+            deltaVeto={deltaVeto}
+            sigmaFork={sigmaFork}
+            tokenBudget={tokenBudget}
+          />
+
+          <section className="tree-canvas-panel" style={{ marginBottom: 0 }}>
+            {deltaMessage && (
+              <div className="delta-bar" data-testid="run-delta-bar" style={{ marginBottom: 12 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <span className="fremen-dot" />
+                  <span>{deltaMessage}</span>
+                </span>
+                {dirty && (
+                  <span className="dirty-pill">
+                    <span className="fremen-dot" /> Unsaved changes — click{" "}
+                    {mode === "byok" ? "Generate & Prune" : "Run Foresight"}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
               <span className="field-label" style={{ margin: 0 }}>
-                Live Real-Diff Foresight Tree ({result.eval_stage ?? "Pre-Commit M_pre"})
+                Branch Canvas ({result.eval_stage ?? "Pre-Commit M_pre"})
               </span>
-              <span className="mono" style={{ fontSize: "0.72rem", color: "var(--pencil-mid)" }}>
+              <span className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
                 Click any branch node to inspect diff, PRM scores &amp; AST callers
               </span>
             </div>
@@ -1026,274 +1445,10 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                 </svg>
               </div>
             )}
-          </>
-        )}
-      </section>
-
-      {/* 3. Bottom Split Drawer (2 Columns, Collapsible) */}
-      <div className="drawer-header">
-        <span className="field-label" style={{ margin: 0 }}>
-          Workspace Drawer · Code Editor, Diffs &amp; Selected Branch Inspector
-        </span>
-        <button
-          type="button"
-          className="text-link-btn mono"
-          onClick={() => setDrawerOpen((o) => !o)}
-        >
-          {drawerOpen ? "Collapse drawer ▴" : "Expand drawer ▾"}
-        </button>
-      </div>
-
-      {drawerOpen && (
-        <div className="drawer-grid">
-          {/* Drawer Left: Issue, Mini-Repo .py Tabs, Candidate Diffs / BYOK, Plain-English Gating */}
-          <section className="panel">
-            <div className="field-group">
-              <label htmlFor="issue-input" className="field-label">
-                Task / Issue Description
-              </label>
-              <input
-                id="issue-input"
-                type="text"
-                className="text-input"
-                value={issue}
-                onChange={(e) => {
-                  setIssue(e.target.value);
-                  markDirty();
-                }}
-              />
-            </div>
-
-            <div className="field-group">
-              <span className="field-label">Project Python Files ({Object.keys(files).length})</span>
-              <div className="file-tabs">
-                {Object.keys(files)
-                  .slice(0, 12)
-                  .map((fname) => (
-                    <button
-                      key={fname}
-                      type="button"
-                      className={`file-tab ${activeFile === fname ? "active" : ""}`}
-                      onClick={() => setActiveFile(fname)}
-                    >
-                      {fname}
-                    </button>
-                  ))}
-              </div>
-              <textarea
-                aria-label="Project Python file editor"
-                className="code-editor"
-                rows={4}
-                value={files[activeFile] ?? ""}
-                onChange={(e) => {
-                  setFiles({ ...files, [activeFile]: e.target.value });
-                  markDirty();
-                }}
-              />
-            </div>
-
-            {mode === "compare" ? (
-              <div className="field-group">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
-                  <label htmlFor="diff-editor" className="field-label" style={{ margin: 0 }}>
-                    Candidate Unified Diffs ({patches.length}/3)
-                  </label>
-                  {patches.length < 3 && (
-                    <button type="button" className="file-tab" onClick={handleAddPatchTab}>
-                      + Patch {patches.length === 1 ? "B" : "C"}
-                    </button>
-                  )}
-                </div>
-
-                <div className="file-tabs" style={{ marginBottom: 6 }}>
-                  {patches.map((p, idx) => (
-                    <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <button
-                        type="button"
-                        className={`file-tab ${activePatchIdx === idx ? "active" : ""}`}
-                        onClick={() => setActivePatchIdx(idx)}
-                      >
-                        {p.label}
-                      </button>
-                      {patches.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${p.label}`}
-                          className="file-tab"
-                          style={{ padding: "2px 6px" }}
-                          onClick={() => handleRemovePatchTab(idx)}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
-
-                <textarea
-                  id="diff-editor"
-                  className="code-editor"
-                  rows={6}
-                  value={activePatch?.proposed_diff ?? ""}
-                  onChange={(e) => updateActivePatchDiff(e.target.value)}
-                />
-              </div>
-            ) : (
-              <div className="field-group">
-                <span className="field-label">BYOK LLM Provider (3 Live Competing Diffs)</span>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-                    gap: 8,
-                    marginBottom: 8,
-                  }}
-                >
-                  <select
-                    aria-label="LLM provider"
-                    className="text-input"
-                    value={provider}
-                    onChange={(e) => {
-                      setProvider(e.target.value as BYOKProvider);
-                      markDirty();
-                    }}
-                  >
-                    <option value="openai">OpenAI</option>
-                    <option value="gemini">Gemini</option>
-                    <option value="groq">Groq</option>
-                    <option value="openrouter">OpenRouter</option>
-                  </select>
-                  <input
-                    aria-label="Optional model name"
-                    type="text"
-                    className="text-input"
-                    placeholder={`Model (default: ${PROVIDER_PLACEHOLDERS[provider]})`}
-                    value={modelName}
-                    onChange={(e) => {
-                      setModelName(e.target.value);
-                      markDirty();
-                    }}
-                  />
-                </div>
-                <input
-                  aria-label="Provider API key"
-                  type="password"
-                  autoComplete="off"
-                  className="text-input"
-                  placeholder={`Paste your ${provider} API key`}
-                  value={apiKey}
-                  onChange={(e) => {
-                    setApiKey(e.target.value);
-                    markDirty();
-                  }}
-                />
-                <div className="mono" style={{ fontSize: "0.7rem", color: "var(--pencil-mid)", marginTop: 6 }}>
-                  Key stays in memory for this request only; never stored.
-                </div>
-              </div>
-            )}
-
-            {/* 3. Plain-English Gating Modes + Collapsible Advanced Thresholds */}
-            <div className="field-group" style={{ marginBottom: 0 }}>
-              <span className="field-label">Gating Sensitivity</span>
-              <div className="segment-toggle" role="group" aria-label="Gating sensitivity mode">
-                {(["strict", "calibrated", "permissive"] as GatingPreset[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`segment-btn ${gatingPreset === key ? "active" : ""}`}
-                    onClick={() => applyGatingPreset(key)}
-                  >
-                    {gatingPreset === key && <span className="fremen-dot" />}
-                    <span>{GATING_PRESETS[key].label}</span>
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                className="text-link-btn mono"
-                style={{ marginTop: 8, fontSize: "0.73rem" }}
-                onClick={() => setShowAdvanced((s) => !s)}
-              >
-                Advanced thresholds (δ={deltaVeto.toFixed(4)}, σ={sigmaFork.toFixed(4)},{" "}
-                {(tokenBudget / 1000).toFixed(0)}k) {showAdvanced ? "▴" : "▾"}
-              </button>
-
-              {showAdvanced && (
-                <div className="slider-grid" style={{ marginTop: 8 }}>
-                  <div className="slider-box">
-                    <div className="slider-head">
-                      <label htmlFor="delta-veto-slider">δ_veto</label>
-                      <span className="mono" style={{ color: "var(--ink-white)" }}>
-                        {deltaVeto.toFixed(4)}
-                      </span>
-                    </div>
-                    <input
-                      id="delta-veto-slider"
-                      type="range"
-                      min={0.01}
-                      max={0.35}
-                      step={0.005}
-                      value={deltaVeto}
-                      onChange={(e) => {
-                        hasManualThresholdEditRef.current = true;
-                        setDeltaVeto(Number(e.target.value));
-                        markDirty();
-                      }}
-                    />
-                  </div>
-
-                  <div className="slider-box">
-                    <div className="slider-head">
-                      <label htmlFor="sigma-fork-slider">σ_fork</label>
-                      <span className="mono" style={{ color: "var(--ink-white)" }}>
-                        {sigmaFork.toFixed(4)}
-                      </span>
-                    </div>
-                    <input
-                      id="sigma-fork-slider"
-                      type="range"
-                      min={0.002}
-                      max={0.2}
-                      step={0.002}
-                      value={sigmaFork}
-                      onChange={(e) => {
-                        hasManualThresholdEditRef.current = true;
-                        setSigmaFork(Number(e.target.value));
-                        markDirty();
-                      }}
-                    />
-                  </div>
-
-                  <div className="slider-box">
-                    <div className="slider-head">
-                      <label htmlFor="budget-slider">Budget</label>
-                      <span className="mono" style={{ color: "var(--ink-white)" }}>
-                        {(tokenBudget / 1000).toFixed(0)}k
-                      </span>
-                    </div>
-                    <input
-                      id="budget-slider"
-                      type="range"
-                      min={10000}
-                      max={80000}
-                      step={2000}
-                      value={tokenBudget}
-                      onChange={(e) => {
-                        setTokenBudget(Number(e.target.value));
-                        markDirty();
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
           </section>
 
-          {/* Drawer Right: Selected Branch Inspector + Developer Export Buttons + Tactile AST SVG */}
-          <section className="panel">
-            {selectedNode ? (
+          <section className="panel" aria-label="Selected Branch Inspector">
+            {selectedNode && (
               <div className="verdict-banner" style={{ marginBottom: 14 }}>
                 <div className="verdict-head" style={{ flexWrap: "wrap", gap: 8 }}>
                   <div>
@@ -1309,7 +1464,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                       <button
                         type="button"
                         className="btn-secondary"
-                        style={{ padding: "4px 9px", fontSize: "0.74rem" }}
+                        style={{ padding: "4px 9px", fontSize: "0.75rem" }}
                         onClick={() => void copyText(`diff-${selectedNode.node_id}`, selectedNode.unified_diff || "")}
                       >
                         {copiedKey === `diff-${selectedNode.node_id}` ? "Copied ✓" : "Copy Winning .diff"}
@@ -1318,7 +1473,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     <button
                       type="button"
                       className="btn-secondary"
-                      style={{ padding: "4px 9px", fontSize: "0.74rem" }}
+                      style={{ padding: "4px 9px", fontSize: "0.75rem" }}
                       onClick={() => handleCopyPRCheck(selectedNode)}
                     >
                       {copiedKey === `pr-${selectedNode.node_id}` ? "Copied ✓" : "Copy GitHub PR Check"}
@@ -1365,30 +1520,23 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                   </pre>
                 )}
               </div>
-            ) : (
-              <div className="metric-cell" style={{ marginBottom: 14 }}>
-                <div className="metric-cell-label">Selected Branch Inspector</div>
-                <p style={{ margin: "6px 0 0", fontSize: "0.82rem", color: "var(--pencil-light)" }}>
-                  Run Foresight above to inspect branch PRM scores, real unified diffs, and copyable GitHub PR checks.
-                </p>
-              </div>
             )}
 
-            {/* 5. Tactile Hover-Highlighted Live 2D AST Call-Graph SVG */}
-            <div className="metric-cell">
+            {/* Merged AST Call-Graph for the evaluated edit */}
+            <div className="metric-cell" data-testid="ast-call-graph">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
-                <span className="metric-cell-label" style={{ margin: 0 }}>
-                  Live AST Call-Graph ({selectedNode?.call_graph_fan_in ?? result?.call_graph_fan_in ?? 0}{" "}
-                  caller files)
+                <span className="metric-cell-label" style={{ margin: 0, textTransform: "none", letterSpacing: 0, fontSize: "0.78rem", color: "var(--ink-body)" }}>
+                  Other unmodified files calling symbols in the edited file(s) (
+                  {selectedNode?.call_graph_fan_in ?? result.call_graph_fan_in ?? 0} caller files)
                 </span>
-                <span className="mono" style={{ fontSize: "0.69rem", color: "var(--pencil-mid)" }}>
+                <span className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
                   Hover any file box to trace imports
                 </span>
               </div>
 
               {astGraphData.edges.length === 0 ? (
-                <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-mid)" }}>
-                  No cross-file callers impacted for the edited symbol.
+                <div className="mono" style={{ fontSize: "0.75rem", color: "var(--pencil-light)" }}>
+                  No other unmodified files call symbols in the edited file(s) for this branch.
                 </div>
               ) : (
                 <svg
@@ -1404,7 +1552,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     borderRadius: 2,
                   }}
                 >
-                  {/* Directed import edges (caller -> modified target) */}
                   {astGraphData.edges.map((e, idx) => {
                     const cIdx = astGraphData.callers.indexOf(e.source);
                     const tIdx = astGraphData.targets.indexOf(e.target);
@@ -1455,7 +1602,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     );
                   })}
 
-                  {/* Caller file boxes (left column) */}
                   {astGraphData.callers.map((file, idx) => {
                     const y = 10 + idx * 36;
                     const isDirect =
@@ -1496,7 +1642,6 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
                     );
                   })}
 
-                  {/* Modified target file boxes (right column) */}
                   {astGraphData.targets.map((file, idx) => {
                     const y = 10 + idx * 36;
                     const isDirect =
@@ -1540,7 +1685,7 @@ export const LiveSandbox: React.FC<LiveSandboxProps> = ({ trajectories, calibrat
               )}
             </div>
           </section>
-        </div>
+        </>
       )}
     </div>
   );
