@@ -11,7 +11,7 @@ import { BenchmarkPanel } from "./components/BenchmarkPanel";
 import { LiveSandbox } from "./components/LiveSandbox";
 import { OnboardingIntro } from "./components/OnboardingIntro";
 import { ReplayComparison } from "./components/ReplayComparison";
-import { SandwormMawMark } from "./components/ShaiHuludArt";
+import { SandwormBackdrop, SandwormMawMark } from "./components/ShaiHuludArt";
 
 type ActiveTab = "live" | "replays" | "benchmarks";
 
@@ -83,6 +83,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <SandwormBackdrop variant="workspace" />
       <header className="app-header">
         <div className="app-header-inner">
           <div className="header-brand">
