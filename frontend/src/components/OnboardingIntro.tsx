@@ -21,8 +21,8 @@ export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue, da
         <SandwormMawMark size={156} />
         <h1 className="intro-title">Foresight Engine</h1>
         <p className="intro-subtitle">
-          Evaluates coding-agent edits before execution—cutting off bloated or breaking patches
-          before tests even run.
+          An empirical study and interactive benchmark of pre-commit Process Reward Models and
+          budget-aware tree search for Python coding agents.
         </p>
 
         <div className="intro-grid">
@@ -32,29 +32,30 @@ export const OnboardingIntro: React.FC<OnboardingIntroProps> = ({ onContinue, da
               <span>01 · INSPECT</span>
             </div>
             <p>
-              Parses proposed Python edits live to measure AST call-graph blast radius and diff
-              hygiene.
+              Parses proposed Python diffs with an import-qualified AST call-graph and static checks
+              before running tests.
             </p>
           </div>
 
           <div className="intro-block">
             <div className="intro-block-head mono">
               <span className="fremen-dot" />
-              <span>02 · PREDICT</span>
+              <span>02 · EVALUATE</span>
             </div>
             <p>
-              Runs a real 5-model Process Reward Model trained on {trajLabel}.
+              Scores edits with a 5-model Process Reward Model calibrated across {trajLabel} under
+              10-fold repo-disjoint LORO.
             </p>
           </div>
 
           <div className="intro-block">
             <div className="intro-block-head mono">
               <span className="fremen-dot" />
-              <span>03 · STEER</span>
+              <span>03 · BENCHMARK</span>
             </div>
             <p>
-              Commits clean surgical fixes, vetoes breaking edits, backtracks dead ends, and forks
-              worktrees only on blind spots.
+              Compares pre-commit vetoing, worktree forking, and backtracking under an equal token
+              cap, with full ablations and error analysis.
             </p>
           </div>
         </div>
