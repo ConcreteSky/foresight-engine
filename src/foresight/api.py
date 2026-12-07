@@ -25,6 +25,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from foresight import __version__
 from foresight.ast_graph import ASTCallGraph, parse_python_file_summary
 from foresight.config import BacktrackConfig, GatingConfig
 from foresight.explain import explain_decision
@@ -376,7 +377,7 @@ def _extract_caller_edges(
 class HealthResponse(BaseModel):
     status: str = "ok"
     service: str = "foresight-engine-api"
-    version: str = "0.2.0"
+    version: str = __version__
     artifacts_ready: bool
     prm_ready: bool = False
     data_tier: str = Field(description="Either 'production', 'local_smoke', or 'not_exported'.")
@@ -425,7 +426,12 @@ class TrajectoriesListResponse(BaseModel):
 
 class PriorStateInput(BaseModel):
     step_idx: int = Field(default=2, ge=0, le=100)
-    total_steps: int = Field(default=12, ge=1, le=200)
+    total_steps: int = Field(
+        default=12,
+        ge=1,
+        le=200,
+        description="Deprecated/ignored: /api/evaluate uses fixed MAX_STEP_BUDGET = 30.",
+    )
     tokens_rem_frac: float = Field(default=0.8, ge=0.0, le=1.0)
     prev_exit_code: int = Field(default=0)
     prev_test_pass_rate: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -916,8 +922,8 @@ def _build_trajectory_payload(item: Mapping[str, Any]) -> TrajectoryTreePayload:
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Execution-Grounded Foresight Engine API",
-        version="0.2.0",
-        description="Live pure-Python PRM + AST call-graph evaluation API and verified SWE-agent artifacts.",
+        version=__version__,
+        description="Live pure-Python PRM + AST call-graph evaluation API and exported SWE-agent artifacts.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -936,7 +942,7 @@ def create_app() -> FastAPI:
         return HealthResponse(
             status="ok",
             service="foresight-engine-api",
-            version="0.2.0",
+            version=__version__,
             artifacts_ready=ready,
             prm_ready=prm_exists,
             data_tier=tier,

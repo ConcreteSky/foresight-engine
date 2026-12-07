@@ -1,4 +1,4 @@
-"""Zero-leakage feature schema and Leave-One-Repo-Out (LORO) split enforcement.
+"""Leakage-checked, prefix-invariant feature schema and Leave-One-Repo-Out (LORO) split enforcement.
 
 Strictly separates PRE_COMMIT_COLS (available BEFORE executing action a_t) from
 POST_EXEC_COLS (available only AFTER executing action a_t). Any attempt to train
@@ -92,7 +92,7 @@ def assert_no_post_exec_leakage(feature_cols: Iterable[str]) -> None:
     leaked = sorted(cols & _FORBIDDEN_IN_PRE)
     if leaked:
         raise ValueError(
-            f"Zero-leakage violation: post-execution/target columns found in M_pre: {leaked}"
+            f"Leakage-check violation: post-execution/target columns found in M_pre: {leaked}"
         )
 
 
@@ -101,7 +101,7 @@ def assert_no_target_leakage(feature_cols: Iterable[str]) -> None:
     cols = set(feature_cols)
     leaked = sorted(cols & _FORBIDDEN_IN_POST)
     if leaked:
-        raise ValueError(f"Zero-leakage violation: target columns found in features: {leaked}")
+        raise ValueError(f"Leakage-check violation: target columns found in features: {leaked}")
 
 
 def assert_zero_repo_overlap(train_repos: Iterable[str], val_repos: Iterable[str]) -> None:

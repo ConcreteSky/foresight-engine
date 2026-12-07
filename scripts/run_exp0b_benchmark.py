@@ -1,4 +1,4 @@
-"""Run Experiment 0B: Matched-token-budget 4-way evaluation & ablation runner."""
+"""Run Experiment 0B: Equal Token Cap (40k) 4-way evaluation & ablation runner."""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ from foresight.store import TrajectoryStore  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Exp 0B 4-way matched-token benchmark.")
+    parser = argparse.ArgumentParser(description="Run Exp 0B 4-way Equal Token Cap (40k) benchmark.")
     parser.add_argument("--features", default="data/step_features.parquet")
     parser.add_argument("--token-budget", type=float, default=40000.0)
     parser.add_argument("--smoke-test", action="store_true")
-    parser.add_argument("--out", default="checkpoints/exp0b_benchmark.json")
+    parser.add_argument("--out", default="artifacts/exp0b_benchmark.json")
     args = parser.parse_args()
 
     records = TrajectoryStore.read_features_parquet(Path(args.features))

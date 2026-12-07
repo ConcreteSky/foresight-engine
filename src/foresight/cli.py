@@ -3,7 +3,7 @@
 Exposes:
 - ``foresight eval-step``: Evaluate a proposed unified diff against AST blast radius & PRM gate.
 - ``foresight inspect-tree``: Inspect a pre-exported real multi-rollout Foresight tree.
-- ``foresight benchmark``: Run 4-way matched-token-budget benchmark on extracted Parquet features.
+- ``foresight benchmark``: Run 4-way Equal Token Cap (40k) benchmark on extracted Parquet features.
 """
 
 from __future__ import annotations
@@ -354,6 +354,12 @@ def _cmd_inspect_tree(args: argparse.Namespace) -> int:
 
 
 def _cmd_benchmark(args: argparse.Namespace) -> int:
+    """Run 4-way benchmark using IN-SAMPLE fits on ``args.features``.
+
+    Warning (D-12): fits TabularPRMEnsemble on all records and predicts on the same
+    records (in-sample). Use ``scripts/run_exp0b_benchmark.py`` for strict out-of-fold
+    LORO evaluation.
+    """
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     from foresight.baselines import evaluate_four_way_benchmark
     from foresight.model import TabularPRMEnsemble
@@ -363,6 +369,12 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     if not parquet_path.exists():
         print(f"Error: features Parquet not found: {parquet_path}", file=sys.stderr)
         return 2
+
+    print(
+        "[Warning] `foresight benchmark` fits and evaluates in-sample; "
+        "use `scripts/run_exp0b_benchmark.py` for strict out-of-fold LORO evaluation.",
+        file=sys.stderr,
+    )
 
     records = TrajectoryStore.read_features_parquet(parquet_path)
     pre_model = TabularPRMEnsemble(mode="pre").fit(records)
@@ -386,7 +398,10 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(res["summaries"], indent=2))
     else:
-        print(f"4-Way Matched-Token Benchmark (budget={args.token_budget:.0f}, issues={res['num_issues']}):")
+        print(
+            f"4-Way Equal Token Cap Benchmark (in-sample; budget={args.token_budget:.0f}, "
+            f"issues={res['num_issues']}):"
+        )
         for name, s in res["summaries"].items():
             print(
                 f"  {name:24s} | clean_pass={s['clean_pass_rate']:.2%} | "
@@ -483,7 +498,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_tree.add_argument("--json", action="store_true", help="Emit JSON output.")
     p_tree.set_defaults(func=_cmd_inspect_tree)
 
-    p_bench = sub.add_parser("benchmark", help="Run matched-token 4-way benchmark on Parquet.")
+    p_bench = sub.add_parser(
+        "benchmark",
+        help="Run Equal Token Cap (40k) 4-way benchmark on Parquet (in-sample; see scripts/run_exp0b_benchmark.py for LORO OOF).",
+    )
     p_bench.add_argument("--features", required=True, help="Path to extracted features Parquet.")
     p_bench.add_argument("--token-budget", type=float, default=40000.0)
     p_bench.add_argument("--out", default="", help="Optional JSON output path.")

@@ -1,7 +1,7 @@
 """Train CPU Tabular PRM Baseline + PyTorch Multi-Head PRM Ensemble with LORO Calibration.
 
 Locally enforces CPU-only execution (CUDA_VISIBLE_DEVICES="").
-Full 5-model PyTorch + frozen code-embedding training runs on Colab Pro via
+Full 5-model PyTorch + frozen code-embedding training runs on Colab GPU (T4/L4/A100) via
 ``notebooks/train_colab.ipynb``; locally use ``--smoke-test`` for fast verification.
 """
 
@@ -149,7 +149,7 @@ def train_and_calibrate(
         except ImportError:
             neural_metrics = {
                 "status": "torch_not_installed_run_on_colab",
-                "note": "Run notebooks/train_colab.ipynb on Colab Pro (cloud_gpu) for 5-model PyTorch ensemble.",
+                "note": "Run notebooks/train_colab.ipynb on Colab GPU (cloud_gpu) for 5-model PyTorch ensemble.",
             }
 
     trivial_logistic_baseline = evaluate_trivial_logistic_baseline(records)

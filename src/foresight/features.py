@@ -196,7 +196,7 @@ def compute_traceback_repeat_sim(prev_stderr: str, post_stderr: str) -> float:
 def hash_text_embedding(text: str, dim: int = 16) -> list[float]:
     """Deterministic lightweight CPU feature-hashing embedding (L2-normalized).
 
-    Used on local CPU pipelines; Colab Pro replaces these with dense frozen
+    Used on local CPU pipelines; Colab GPU replaces these with dense frozen
     code embeddings (e.g. BAAI/bge-small-en-v1.5 or Qwen-Coder).
     """
     vec = [0.0] * dim
@@ -276,7 +276,7 @@ def build_step_feature_record(
     issue_cos = compute_issue_symbol_cosine(issue_text, unified_diff, blast.touched_symbols)
     tb_repeat = compute_traceback_repeat_sim(prev_stderr, post_stderr)
 
-    # Label unverified failure: unresolved rollout OR regression/bloat/broken syntax
+    # Label unverified failure: unresolved rollout OR regression/broken syntax
     y_pass = 1 if resolved else 0
     y_unverified_failure = 1 if (not resolved or y_reg == 1 or blast.ast_parse_ok == 0) else 0
 

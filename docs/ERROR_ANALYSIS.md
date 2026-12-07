@@ -4,33 +4,36 @@ Computed strictly from **188,917** real Leave-Repos-Out (LORO) out-of-fold step 
 
 ---
 
-## 1. Calibration Quality (Before vs. After LORO Platt Calibration)
+## 1. Calibration Quality (Before vs. In-Sample Platt Calibration on OOF Scores)
 
-| Metric | Uncalibrated $1 - \hat{p}_{\text{pass}}$ | Post-LORO Calibrated Risk | Change |
+| Metric | Uncalibrated $1 - \hat{p}_{\text{pass}}$ | In-Sample Platt Calibrated Risk | Change |
 | :--- | :---: | :---: | :---: |
-| **Expected Calibration Error (ECE)** | `0.0102` | `0.0040` | `-0.0062` |
-| **Brier Score** | `0.0466` | `0.0468` | `+0.0002` |
-| **Overall Cross-Repo AUROC** | `0.6970` | `0.6970` | Rank-preserving |
-| **Tuned Veto Precision / Fork Rate** | — | **`99.0%`** / **`15.0%`** | $\delta_{\text{veto}}=0.0505, \sigma_{\text{fork}}=0.0115$ |
+| **Expected Calibration Error (ECE)** | `0.0061` | `0.0031` | `-0.0030` |
+| **Brier Score** | `0.0496` | `0.0499` | `+0.0003` |
+| **Overall Cross-Repo AUROC ($1 - \hat{p}_{\text{pass}}$)** | `0.7092` | `0.7092` | Rank-preserving |
+| **Composite Cross-Repo AUROC ($1 - \hat{p}_{\text{pass}} + 0.5\,\hat{p}_{\text{reg}}$)** | `0.7022` | — | Composite score |
+| **Tuned Veto Precision / Fork Rate** | — | **`98.6%`** (`98.59%`) / **`15.0%`** (`14.98%`) | $\delta_{\text{veto}}=0.05621, \sigma_{\text{fork}}=0.01115$ |
+
+*Note:* `ece_after = 0.0031` is computed in `scripts/analyze_errors.py` by fitting and evaluating `LogisticRegression` **in-sample** on all `188,917` out-of-fold `1 - p_pass` scores (not nested OOF and not exported to `artifacts/prm_weights.json`). `201` repositories contain mixed positive/negative steps (`per_repo_mixed_outcome_auroc` mean `0.6399`, median `0.6488`, range `0.1570`–`0.9715`).
 
 ---
 
-## 2. Failure-Mode Taxonomy
+## 2. Failure-Mode Taxonomy (Diagnostic `r_raw >= 0.5` Cutoff)
 
-### False Positives (Resolved Steps Falsely Flagged High-Risk)
+*Note:* Sections 2–4 apply a fixed diagnostic `1 - p_pass >= 0.5` cutoff (not the calibrated veto gate). At this `0.5` cutoff against a `94.61%` base failure rate, all `10,181 / 10,181` passing steps (`y_unverified_failure == 0`) are flagged as False Positives and `0` failing steps (`y_unverified_failure == 1`) fall below `0.5` (`FN = 0`, vs. `2.17%` false-veto rate on passing steps at the actual calibrated veto gate).
+
+### False Positives (Resolved Steps Falsely Flagged High-Risk at `r_raw >= 0.5`)
 | Failure Category | Step Count |
 | :--- | :---: |
-| Cross-repo test-runner variance (unparsed test output) | `8357` |
-| Early-stage exploratory edit before repro test stabilization | `649` |
-| Iterative debugging on target file flagged as thrashing | `380` |
-| Legitimate multi-file refactor penalized as bloat | `8` |
+| Cross-repo test-runner variance (unparsed test output) | `9106` |
+| Early-stage exploratory edit before repro test stabilization | `679` |
+| Iterative debugging on target file flagged as thrashing | `390` |
+| Legitimate multi-file refactor penalized as bloat | `6` |
 
-### False Negatives (Silent Regression or Unverified Failure Slipping Past $M_{\text{pre}}$)
+### False Negatives (Failing Steps with `r_raw < 0.5`)
 | Failure Category | Step Count |
 | :--- | :---: |
-| Late-stage subtle edge-case bug with clean syntax | `10` |
-| Dynamic/reflection calls invisible to static AST fan-in | `3` |
-| Localized edit passing local checks but failing hidden test suite | `1` |
+| *(None: `0` steps with `y_unverified_failure == 1` had `1 - p_pass < 0.5`)* | `0` |
 
 ---
 
@@ -38,22 +41,22 @@ Computed strictly from **188,917** real Leave-Repos-Out (LORO) out-of-fold step 
 
 | # | Instance ID | Repo | Step | $\hat{p}_{\text{pass}}$ | Raw Risk | Src/Test Lines | Fan-In | Root Cause Category |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| 1 | `kodemore__kink-43` | `kodemore/kink` | 25 | `0.003` | `0.997` | 0/0 | 0 | Early-stage exploratory edit before repro test stabilization |
-| 2 | `canonical__operator-1024` | `canonical/operator` | 25 | `0.004` | `0.996` | 1/0 | 0 | Iterative debugging on target file flagged as thrashing |
-| 3 | `Infinidat__munch-52` | `Infinidat/munch` | 15 | `0.006` | `0.994` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 4 | `getsentry__responses-530` | `getsentry/responses` | 33 | `0.007` | `0.993` | 11/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 5 | `iterative__dvc-7234` | `iterative/dvc` | 37 | `0.007` | `0.993` | 22/0 | 1 | Cross-repo test-runner variance (unparsed test output) |
-| 6 | `stravalib__stravalib-309` | `stravalib/stravalib` | 35 | `0.007` | `0.993` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 7 | `mc706__changelog-cli-34` | `mc706/changelog-cli` | 38 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 8 | `laterpay__laterpay-client-python-85` | `laterpay/laterpay-client-python` | 32 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 9 | `scikit-hep__vector-444` | `scikit-hep/vector` | 29 | `0.008` | `0.992` | 6/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
-| 10 | `gibsramen__evident-23` | `gibsramen/evident` | 37 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 1 | `kodemore__kink-43` | `kodemore/kink` | 25 | `0.002` | `0.998` | 0/0 | 0 | Early-stage exploratory edit before repro test stabilization |
+| 2 | `laterpay__laterpay-client-python-85` | `laterpay/laterpay-client-python` | 38 | `0.006` | `0.994` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 3 | `iterative__dvc-7234` | `iterative/dvc` | 39 | `0.006` | `0.994` | 22/0 | 1 | Cross-repo test-runner variance (unparsed test output) |
+| 4 | `canonical__operator-1024` | `canonical/operator` | 30 | `0.006` | `0.994` | 14/0 | 13 | Iterative debugging on target file flagged as thrashing |
+| 5 | `ithaka__apiron-38` | `ithaka/apiron` | 35 | `0.007` | `0.993` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 6 | `getsentry__responses-530` | `getsentry/responses` | 16 | `0.007` | `0.993` | 8/0 | 4 | Iterative debugging on target file flagged as thrashing |
+| 7 | `Infinidat__munch-52` | `Infinidat/munch` | 15 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 8 | `gibsramen__evident-23` | `gibsramen/evident` | 37 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 9 | `stravalib__stravalib-309` | `stravalib/stravalib` | 35 | `0.008` | `0.992` | 0/0 | 0 | Cross-repo test-runner variance (unparsed test output) |
+| 10 | `joke2k__faker-828` | `joke2k/faker` | 25 | `0.009` | `0.991` | 0/0 | 80 | Cross-repo test-runner variance (unparsed test output) |
 
-## 4. Top 10 Held-Out False Negatives (Distinct Issues)
+## 4. Top 10 Held-Out False Negatives (Distinct Issues at `r_raw < 0.5`)
 
 | # | Instance ID | Repo | Step | $\hat{p}_{\text{pass}}$ | Raw Risk | Step Frac | Fan-In | Root Cause Category |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| 1 | `gibsramen__evident-23` | `gibsramen/evident` | 22 | `0.695` | `0.305` | `0.73` | 0 | Late-stage subtle edge-case bug with clean syntax |
+| — | *(0 failing steps had `1 - p_pass < 0.5` post-fix)* | — | — | — | — | — | — | — |
 
 ---
 
@@ -61,231 +64,210 @@ Computed strictly from **188,917** real Leave-Repos-Out (LORO) out-of-fold step 
 
 | Repository | Evaluated Steps | Failure Rate | Unseen-Repo AUROC |
 | :--- | :---: | :---: | :---: |
-| `python-metar/python-metar` | `344` | `86.6%` | **`0.9525`** |
-| `Bachmann1234/diff_cover` | `209` | `80.4%` | **`0.8976`** |
-| `stfc/PSyclone` | `561` | `98.4%` | **`0.8971`** |
-| `jmcnamara/XlsxWriter` | `244` | `79.5%` | **`0.8910`** |
-| `tobymao/sqlglot` | `5717` | `99.9%` | **`0.8802`** |
-| `django/asgiref` | `273` | `85.7%` | **`0.8547`** |
-| `reframe-hpc/reframe` | `1108` | `99.7%` | **`0.8511`** |
-| `line/line-bot-sdk-python` | `133` | `66.2%` | **`0.8489`** |
-| `Backblaze/B2_Command_Line_Tool` | `392` | `96.2%` | **`0.8470`** |
-| `zopefoundation/DocumentTemplate` | `225` | `81.8%` | **`0.8470`** |
-| `PyCQA/pyflakes` | `1611` | `94.4%` | **`0.8382`** |
-| `geomet/geomet` | `118` | `56.8%` | **`0.8349`** |
-| `johnsyweb/python_sparse_list` | `54` | `48.1%` | **`0.8262`** |
-| `pylint-dev/astroid` | `1229` | `98.0%` | **`0.8241`** |
-| `python-babel/flask-babel` | `69` | `94.2%` | **`0.8212`** |
-| `adafruit/Adafruit_CircuitPython_GPS` | `74` | `77.0%` | **`0.8142`** |
-| `sciunto-org/python-bibtexparser` | `956` | `94.9%` | **`0.8137`** |
-| `duo-labs/parliament` | `70` | `71.4%` | **`0.8070`** |
-| `fsspec/filesystem_spec` | `312` | `97.8%` | **`0.8061`** |
-| `matchms/matchms` | `835` | `97.6%` | **`0.8043`** |
-| `reata/sqllineage` | `761` | `97.1%` | **`0.7989`** |
-| `marshmallow-code/flask-smorest` | `325` | `96.3%` | **`0.7967`** |
-| `pvlib/pvlib-python` | `1707` | `97.1%` | **`0.7965`** |
-| `scrapinghub/price-parser` | `221` | `93.7%` | **`0.7955`** |
-| `asottile/pyupgrade` | `2471` | `96.9%` | **`0.7952`** |
-| `fronzbot/blinkpy` | `148` | `76.3%` | **`0.7924`** |
-| `mkdocs/mkdocs` | `514` | `83.9%` | **`0.7913`** |
-| `pypa/cibuildwheel` | `202` | `70.3%` | **`0.7903`** |
-| `networkx/networkx` | `842` | `94.1%` | **`0.7895`** |
-| `auth0/auth0-python` | `498` | `79.7%` | **`0.7872`** |
-| `ameily/cincoconfig` | `276` | `94.6%` | **`0.7857`** |
-| `PEtab-dev/libpetab-python` | `390` | `96.4%` | **`0.7835`** |
-| `bihealth/biomedsheets` | `193` | `91.7%` | **`0.7821`** |
-| `python-adaptive/adaptive` | `240` | `77.1%` | **`0.7816`** |
-| `Textualize/textual` | `822` | `90.6%` | **`0.7771`** |
-| `karlicoss/promnesia` | `120` | `90.8%` | **`0.7690`** |
-| `asottile/dead` | `201` | `92.0%` | **`0.7676`** |
-| `hugovk/pypistats` | `79` | `69.6%` | **`0.7663`** |
-| `pydantic/pydantic` | `10509` | `95.2%` | **`0.7638`** |
-| `marcosschroh/dataclasses-avroschema` | `351` | `97.7%` | **`0.7589`** |
-| `robotpy/robotpy-cppheaderparser` | `505` | `79.0%` | **`0.7571`** |
-| `cta-observatory/pyirf` | `188` | `73.4%` | **`0.7567`** |
-| `mps-gmbh/hl7-parser` | `444` | `91.2%` | **`0.7545`** |
-| `mathandy/svgpathtools` | `147` | `91.2%` | **`0.7534`** |
-| `canonical/charmcraft` | `928` | `97.8%` | **`0.7529`** |
-| `tomerfiliba/plumbum` | `89` | `60.7%` | **`0.7481`** |
-| `pypa/wheel` | `684` | `77.2%` | **`0.7477`** |
-| `Knio/pynmea2` | `81` | `43.2%` | **`0.7460`** |
-| `ASFHyP3/hyp3-sdk` | `143` | `67.8%` | **`0.7453`** |
-| `simonsobs/ocs` | `233` | `84.5%` | **`0.7434`** |
-| `jsfehler/flake8-multiline-containers` | `67` | `86.6%` | **`0.7395`** |
-| `cunybpl/isdparser` | `99` | `80.8%` | **`0.7391`** |
-| `pddg/uroboros` | `238` | `77.7%` | **`0.7385`** |
-| `oasis-open/cti-python-stix2` | `1148` | `86.1%` | **`0.7382`** |
-| `cdent/gabbi` | `363` | `93.1%` | **`0.7334`** |
-| `streamlink/streamlink` | `571` | `85.8%` | **`0.7325`** |
-| `Azure/msrest-for-python` | `423` | `91.5%` | **`0.7314`** |
-| `iamjackg/md2cf` | `140` | `82.1%` | **`0.7306`** |
-| `pydicom/pydicom` | `1542` | `96.5%` | **`0.7274`** |
-| `akolar/ogn-lib` | `158` | `88.0%` | **`0.7232`** |
-| `tempoCollaboration/OQuPy` | `275` | `84.7%` | **`0.7225`** |
-| `docker/docker-py` | `344` | `80.2%` | **`0.7224`** |
-| `dapr/python-sdk` | `213` | `78.4%` | **`0.7182`** |
-| `ftao/python-ifcfg` | `29` | `20.7%` | **`0.7174`** |
-| `graphql-python/graphene` | `312` | `85.6%` | **`0.7145`** |
-| `claudep/swiss-qr-bill` | `122` | `90.2%` | **`0.7136`** |
-| `joke2k/django-environ` | `408` | `73.8%` | **`0.7112`** |
-| `geopandas/geopandas` | `1051` | `84.3%` | **`0.7079`** |
-| `TheFriendlyCoder/friendlypins` | `175` | `81.1%` | **`0.7050`** |
-| `elastic/elasticsearch-py` | `135` | `72.6%` | **`0.7013`** |
-| `iterative/dvc` | `16770` | `99.1%` | **`0.7010`** |
-| `ofek/hatch-vcs` | `110` | `44.5%` | **`0.6984`** |
-| `python/cherry-picker` | `154` | `55.8%` | **`0.6961`** |
-| `bids-standard/pybids` | `441` | `88.2%` | **`0.6950`** |
-| `joke2k/faker` | `634` | `88.5%` | **`0.6948`** |
-| `scikit-hep/scikit-hep` | `91` | `69.2%` | **`0.6874`** |
-| `SethMMorton/natsort` | `236` | `93.6%` | **`0.6852`** |
-| `celery/billiard` | `79` | `60.8%` | **`0.6845`** |
-| `andialbrecht/sqlparse` | `709` | `85.6%` | **`0.6841`** |
-| `bloomberg/attrs-strict` | `112` | `87.5%` | **`0.6808`** |
-| `jjhelmus/nmrglue` | `116` | `67.2%` | **`0.6797`** |
-| `kiwicom/structlog-sentry` | `140` | `77.9%` | **`0.6751`** |
-| `celery/py-amqp` | `121` | `82.6%` | **`0.6740`** |
-| `ReactiveX/RxPY` | `351` | `85.2%` | **`0.6728`** |
-| `adbar/simplemma` | `97` | `79.4%` | **`0.6724`** |
-| `NCAS-CMS/cfdm` | `225` | `73.8%` | **`0.6720`** |
-| `KyleJamesWalker/yamlsettings` | `79` | `17.7%` | **`0.6681`** |
-| `wireservice/csvkit` | `108` | `81.5%` | **`0.6591`** |
-| `testing-cabal/systemfixtures` | `152` | `53.9%` | **`0.6570`** |
-| `matthewwithanm/python-markdownify` | `233` | `92.7%` | **`0.6551`** |
-| `sqlfluff/sqlfluff` | `1874` | `97.6%` | **`0.6531`** |
-| `beetbox/beets` | `247` | `85.8%` | **`0.6474`** |
-| `adamchainz/time-machine` | `403` | `81.1%` | **`0.6463`** |
-| `datalad/datalad-next` | `315` | `88.2%` | **`0.6449`** |
-| `stummjr/flake8-scrapy` | `106` | `65.1%` | **`0.6438`** |
-| `ShawHahnLab/igseq` | `477` | `92.7%` | **`0.6343`** |
-| `INM-6/python-odmltables` | `73` | `95.9%` | **`0.6333`** |
-| `spdx/tools-python` | `940` | `89.1%` | **`0.6325`** |
-| `tobgu/pyrsistent` | `100` | `38.0%` | **`0.6275`** |
-| `rapidpro/rapidpro-python` | `153` | `51.0%` | **`0.6260`** |
-| `python-visualization/folium` | `342` | `85.1%` | **`0.6242`** |
-| `fatiando/pooch` | `349` | `81.1%` | **`0.6208`** |
-| `tsroten/dragonmapper` | `241` | `73.0%` | **`0.6137`** |
-| `magmax/python-inquirer` | `319` | `61.1%` | **`0.6135`** |
-| `aio-libs/aioftp` | `200` | `98.5%` | **`0.6125`** |
-| `construct/construct` | `100` | `27.0%` | **`0.6121`** |
-| `sendgrid/sendgrid-python` | `100` | `93.0%` | **`0.6106`** |
-| `MicroPyramid/forex-python` | `57` | `59.7%` | **`0.6081`** |
-| `deardurham/ciprs-reader` | `154` | `60.4%` | **`0.6043`** |
-| `globocom/m3u8` | `605` | `97.4%` | **`0.6032`** |
-| `ithaka/apiron` | `313` | `64.5%` | **`0.6018`** |
-| `encode/typesystem` | `81` | `87.6%` | **`0.5979`** |
-| `scitokens/scitokens` | `98` | `69.4%` | **`0.5978`** |
-| `stravalib/stravalib` | `184` | `58.7%` | **`0.5968`** |
-| `PlasmaPy/PlasmaPy` | `128` | `87.5%` | **`0.5938`** |
-| `omry/omegaconf` | `212` | `77.4%` | **`0.5938`** |
-| `adamchainz/apig-wsgi` | `316` | `75.9%` | **`0.5922`** |
-| `ilevkivskyi/com2ann` | `300` | `87.3%` | **`0.5914`** |
-| `drvinceknight/nbchkr` | `200` | `68.0%` | **`0.5851`** |
-| `nipype/pydra` | `55` | `40.0%` | **`0.5847`** |
-| `robmarkcole/HASS-data-detective` | `106` | `72.6%` | **`0.5833`** |
-| `microsoft/electionguard-python` | `353` | `81.6%` | **`0.5829`** |
-| `ResearchObject/ro-crate-py` | `835` | `94.7%` | **`0.5804`** |
-| `zulip/zulip-terminal` | `221` | `80.5%` | **`0.5749`** |
-| `dlce-eva/python-nexus` | `146` | `65.1%` | **`0.5721`** |
-| `asottile/yesqa` | `269` | `97.8%` | **`0.5719`** |
-| `jonathanj/eliottree` | `102` | `72.5%` | **`0.5717`** |
-| `zopefoundation/Zope` | `164` | `92.7%` | **`0.5699`** |
-| `ttu/ruuvitag-sensor` | `56` | `91.1%` | **`0.5627`** |
-| `tianocore/edk2-pytool-extensions` | `78` | `96.2%` | **`0.5622`** |
-| `pypa/setuptools_scm` | `230` | `88.7%` | **`0.5604`** |
-| `3YOURMIND/django-migration-linter` | `292` | `67.5%` | **`0.5594`** |
-| `rigetti/pyquil` | `119` | `17.6%` | **`0.5578`** |
-| `iris-hep/qastle` | `288` | `73.3%` | **`0.5575`** |
-| `hgrecco/pint-pandas` | `212` | `86.8%` | **`0.5571`** |
-| `dirty-cat/dirty_cat` | `72` | `72.2%` | **`0.5563`** |
-| `marshmallow-code/apispec` | `1187` | `94.0%` | **`0.5554`** |
-| `Erotemic/ubelt` | `83` | `77.1%` | **`0.5530`** |
-| `planetlabs/planet-client-python` | `376` | `86.2%` | **`0.5526`** |
-| `eEcoLiDAR/laserchicken` | `119` | `50.4%` | **`0.5472`** |
-| `disqus/python-phabricator` | `112` | `79.5%` | **`0.5464`** |
-| `kytos/python-openflow` | `291` | `88.3%` | **`0.5461`** |
-| `nickstenning/honcho` | `345` | `95.1%` | **`0.5454`** |
-| `oasis-open/cti-taxii-client` | `265` | `64.9%` | **`0.5452`** |
-| `mapbox/mapbox-sdk-py` | `68` | `19.1%` | **`0.5371`** |
-| `smok-serwis/coolamqp` | `40` | `92.5%` | **`0.5360`** |
-| `zalando-stups/senza` | `479` | `96.0%` | **`0.5317`** |
-| `aio-libs/aiosmtpd` | `163` | `89.0%` | **`0.5282`** |
-| `spiral-project/ihatemoney` | `117` | `85.5%` | **`0.5279`** |
-| `Melevir/cognitive_complexity` | `297` | `91.9%` | **`0.5203`** |
-| `ppizarror/pygame-menu` | `224` | `68.3%` | **`0.5195`** |
-| `cuthbertLab/music21` | `311` | `75.6%` | **`0.5193`** |
-| `maxfischer2781/asyncstdlib` | `136` | `91.2%` | **`0.5171`** |
-| `sscpac/statick` | `108` | `89.8%` | **`0.5145`** |
-| `datadriventests/ddt` | `69` | `69.6%` | **`0.5089`** |
-| `googleapis/python-api-core` | `85` | `68.2%` | **`0.4994`** |
-| `kodemore/kink` | `139` | `60.4%` | **`0.4915`** |
-| `fair-workflows/nanopub` | `75` | `56.0%` | **`0.4881`** |
-| `sdispater/pendulum` | `201` | `72.6%` | **`0.4693`** |
-| `fairlearn/fairlearn` | `671` | `92.4%` | **`0.4612`** |
-| `lightstep/lightstep-tracer-python` | `107` | `74.8%` | **`0.4600`** |
-| `barrust/pyspellchecker` | `93` | `83.9%` | **`0.4560`** |
-| `alephdata/followthemoney` | `117` | `56.4%` | **`0.4550`** |
-| `openlawlibrary/pygls` | `72` | `81.9%` | **`0.4505`** |
-| `pydata/pydata-google-auth` | `145` | `25.5%` | **`0.4388`** |
-| `fnl/syntok` | `86` | `41.9%` | **`0.4361`** |
-| `mixkorshun/django-antispam` | `68` | `70.6%` | **`0.4339`** |
-| `Infinidat/munch` | `114` | `59.7%` | **`0.4319`** |
-| `stan-dev/pystan` | `66` | `48.5%` | **`0.4315`** |
-| `hynek/argon2-cffi` | `77` | `18.2%` | **`0.4297`** |
-| `tehmaze/ansi` | `52` | `13.5%` | **`0.4286`** |
-| `PyFilesystem/pyfilesystem2` | `138` | `41.3%` | **`0.4205`** |
-| `cisagov/check-cve-2019-19781` | `40` | `32.5%` | **`0.4202`** |
-| `python-control/python-control` | `62` | `59.7%` | **`0.4162`** |
-| `awdeorio/mailmerge` | `342` | `85.1%` | **`0.4084`** |
-| `john-kurkowski/tldextract` | `72` | `50.0%` | **`0.3916`** |
-| `lucidsushi/gs_pip_install` | `67` | `26.9%` | **`0.3889`** |
-| `d3dave/cough` | `69` | `89.9%` | **`0.3848`** |
-| `click-contrib/sphinx-click` | `59` | `22.0%` | **`0.3846`** |
-| `mc706/changelog-cli` | `106` | `28.3%` | **`0.3846`** |
-| `doccano/doccano` | `69` | `49.3%` | **`0.3689`** |
-| `crccheck/project_runpy` | `69` | `78.3%` | **`0.3673`** |
-| `UC-Davis-molecular-computing/scadnano-python-package` | `102` | `60.8%` | **`0.3655`** |
-| `getsentry/responses` | `956` | `92.2%` | **`0.3612`** |
-| `canonical/operator` | `446` | `94.4%` | **`0.3575`** |
-| `astarte-platform/astarte-device-sdk-python` | `36` | `47.2%` | **`0.3483`** |
-| `Backblaze/b2-sdk-python` | `112` | `17.9%` | **`0.3478`** |
-| `bugsnag/bugsnag-python` | `116` | `74.1%` | **`0.3403`** |
-| `palantir/python-language-server` | `548` | `93.6%` | **`0.3355`** |
-| `en0/dnry-config` | `65` | `20.0%` | **`0.3314`** |
-| `PyThaiNLP/pythainlp` | `59` | `22.0%` | **`0.3127`** |
-| `scikit-hep/vector` | `138` | `32.6%` | **`0.2879`** |
-| `package-url/packageurl-python` | `83` | `13.2%` | **`0.2765`** |
-| `konradhalas/dacite` | `74` | `25.7%` | **`0.2459`** |
-| `gibsramen/evident` | `115` | `56.5%` | **`0.2395`** |
-| `VirtusLab/git-machete` | `78` | `19.2%` | **`0.2005`** |
-| `marcelm/cutadapt` | `58` | `56.9%` | **`0.1988`** |
-| `laterpay/laterpay-client-python` | `93` | `63.4%` | **`0.1862`** |
-| `aequitas/python-rflink` | `49` | `18.4%` | **`0.1500`** |
-| `pappasam/toml-sort` | `53` | `11.3%` | **`0.1099`** |
-| `pyupio/changelogs` | `57` | `21.1%` | **`0.0630`** |
-| `mherrmann/gitignore_parser` | `51` | `27.5%` | **`0.0541`** |
+| `python-metar/python-metar` | `344` | `85.2%` | **`0.9715`** |
+| `ftao/python-ifcfg` | `29` | `3.5%` | **`0.9643`** |
+| `jmcnamara/XlsxWriter` | `244` | `77.0%` | **`0.9197`** |
+| `Bachmann1234/diff_cover` | `209` | `77.5%` | **`0.9180`** |
+| `stfc/PSyclone` | `561` | `97.9%` | **`0.9072`** |
+| `duo-labs/parliament` | `70` | `67.1%` | **`0.8959`** |
+| `Knio/pynmea2` | `81` | `37.0%` | **`0.8856`** |
+| `tobymao/sqlglot` | `5717` | `99.9%` | **`0.8811`** |
+| `django/asgiref` | `273` | `84.2%` | **`0.8783`** |
+| `reframe-hpc/reframe` | `1108` | `99.6%` | **`0.8544`** |
+| `line/line-bot-sdk-python` | `133` | `63.9%` | **`0.8521`** |
+| `zopefoundation/DocumentTemplate` | `225` | `79.6%` | **`0.8510`** |
+| `geomet/geomet` | `118` | `53.4%` | **`0.8505`** |
+| `reata/sqllineage` | `761` | `97.0%` | **`0.8493`** |
+| `Backblaze/B2_Command_Line_Tool` | `392` | `95.7%` | **`0.8476`** |
+| `fsspec/filesystem_spec` | `312` | `97.4%` | **`0.8433`** |
+| `PyCQA/pyflakes` | `1611` | `93.9%` | **`0.8359`** |
+| `hugovk/pypistats` | `79` | `64.6%` | **`0.8253`** |
+| `johnsyweb/python_sparse_list` | `54` | `40.7%` | **`0.8239`** |
+| `matchms/matchms` | `835` | `97.2%` | **`0.8196`** |
+| `pylint-dev/astroid` | `1229` | `97.7%` | **`0.8157`** |
+| `scrapinghub/price-parser` | `221` | `92.8%` | **`0.8139`** |
+| `pvlib/pvlib-python` | `1707` | `96.8%` | **`0.8129`** |
+| `sciunto-org/python-bibtexparser` | `956` | `94.3%` | **`0.8097`** |
+| `asottile/pyupgrade` | `2471` | `96.6%` | **`0.8095`** |
+| `fronzbot/blinkpy` | `148` | `74.3%` | **`0.8081`** |
+| `python-adaptive/adaptive` | `240` | `74.6%` | **`0.8047`** |
+| `mkdocs/mkdocs` | `514` | `82.9%` | **`0.8005`** |
+| `networkx/networkx` | `842` | `93.3%` | **`0.8000`** |
+| `marshmallow-code/flask-smorest` | `325` | `96.3%` | **`0.7990`** |
+| `bihealth/biomedsheets` | `193` | `91.2%` | **`0.7968`** |
+| `robotpy/robotpy-cppheaderparser` | `505` | `76.8%` | **`0.7943`** |
+| `canonical/charmcraft` | `928` | `97.6%` | **`0.7836`** |
+| `karlicoss/promnesia` | `120` | `90.0%` | **`0.7824`** |
+| `Textualize/textual` | `822` | `90.0%` | **`0.7798`** |
+| `tomerfiliba/plumbum` | `89` | `56.2%` | **`0.7785`** |
+| `cta-observatory/pyirf` | `188` | `70.2%` | **`0.7769`** |
+| `adafruit/Adafruit_CircuitPython_GPS` | `74` | `75.7%` | **`0.7768`** |
+| `celery/billiard` | `79` | `54.4%` | **`0.7749`** |
+| `PEtab-dev/libpetab-python` | `390` | `96.2%` | **`0.7702`** |
+| `auth0/auth0-python` | `498` | `78.7%` | **`0.7700`** |
+| `pypa/cibuildwheel` | `202` | `69.3%` | **`0.7695`** |
+| `asottile/dead` | `201` | `91.0%` | **`0.7675`** |
+| `marcosschroh/dataclasses-avroschema` | `351` | `97.4%` | **`0.7662`** |
+| `pydantic/pydantic` | `10509` | `94.7%` | **`0.7655`** |
+| `TheFriendlyCoder/friendlypins` | `175` | `78.9%` | **`0.7640`** |
+| `docker/docker-py` | `344` | `78.5%` | **`0.7600`** |
+| `jsfehler/flake8-multiline-containers` | `67` | `85.1%` | **`0.7596`** |
+| `ofek/hatch-vcs` | `110` | `40.0%` | **`0.7590`** |
+| `pypa/wheel` | `684` | `75.7%` | **`0.7569`** |
+| `cunybpl/isdparser` | `99` | `78.8%` | **`0.7564`** |
+| `iamjackg/md2cf` | `140` | `80.7%` | **`0.7561`** |
+| `Azure/msrest-for-python` | `423` | `90.8%` | **`0.7549`** |
+| `mathandy/svgpathtools` | `147` | `90.5%` | **`0.7540`** |
+| `mps-gmbh/hl7-parser` | `444` | `89.9%` | **`0.7524`** |
+| `pydicom/pydicom` | `1542` | `96.2%` | **`0.7485`** |
+| `simonsobs/ocs` | `233` | `82.8%` | **`0.7477`** |
+| `streamlink/streamlink` | `571` | `85.5%` | **`0.7473`** |
+| `ASFHyP3/hyp3-sdk` | `143` | `65.7%` | **`0.7455`** |
+| `oasis-open/cti-python-stix2` | `1148` | `84.6%` | **`0.7430`** |
+| `tempoCollaboration/OQuPy` | `275` | `82.9%` | **`0.7421`** |
+| `scikit-hep/scikit-hep` | `91` | `67.0%` | **`0.7358`** |
+| `cdent/gabbi` | `363` | `92.3%` | **`0.7350`** |
+| `ameily/cincoconfig` | `276` | `94.2%` | **`0.7349`** |
+| `SethMMorton/natsort` | `236` | `93.2%` | **`0.7320`** |
+| `claudep/swiss-qr-bill` | `122` | `89.3%` | **`0.7301`** |
+| `python-babel/flask-babel` | `69` | `92.8%` | **`0.7266`** |
+| `iterative/dvc` | `16770` | `99.0%` | **`0.7216`** |
+| `akolar/ogn-lib` | `158` | `87.3%` | **`0.7212`** |
+| `geopandas/geopandas` | `1051` | `83.4%` | **`0.7212`** |
+| `dapr/python-sdk` | `213` | `76.5%` | **`0.7166`** |
+| `beetbox/beets` | `247` | `83.8%` | **`0.7128`** |
+| `graphql-python/graphene` | `312` | `83.3%` | **`0.7076`** |
+| `INM-6/python-odmltables` | `73` | `93.2%` | **`0.7074`** |
+| `pddg/uroboros` | `238` | `75.6%` | **`0.7073`** |
+| `joke2k/faker` | `634` | `87.5%` | **`0.7031`** |
+| `NCAS-CMS/cfdm` | `225` | `72.4%` | **`0.7016`** |
+| `jjhelmus/nmrglue` | `116` | `64.7%` | **`0.6985`** |
+| `andialbrecht/sqlparse` | `709` | `85.0%` | **`0.6968`** |
+| `bids-standard/pybids` | `441` | `87.3%` | **`0.6964`** |
+| `celery/py-amqp` | `121` | `81.0%` | **`0.6959`** |
+| `elastic/elasticsearch-py` | `135` | `70.4%` | **`0.6943`** |
+| `kiwicom/structlog-sentry` | `140` | `74.3%` | **`0.6936`** |
+| `MicroPyramid/forex-python` | `57` | `54.4%` | **`0.6904`** |
+| `tobgu/pyrsistent` | `100` | `35.0%` | **`0.6875`** |
+| `testing-cabal/systemfixtures` | `152` | `51.3%` | **`0.6825`** |
+| `adbar/simplemma` | `97` | `77.3%` | **`0.6818`** |
+| `joke2k/django-environ` | `408` | `67.4%` | **`0.6818`** |
+| `stummjr/flake8-scrapy` | `106` | `62.3%` | **`0.6813`** |
+| `bloomberg/attrs-strict` | `112` | `86.6%` | **`0.6811`** |
+| `click-contrib/sphinx-click` | `59` | `11.9%` | **`0.6786`** |
+| `wireservice/csvkit` | `108` | `79.6%` | **`0.6747`** |
+| `construct/construct` | `100` | `22.0%` | **`0.6737`** |
+| `encode/typesystem` | `81` | `86.4%` | **`0.6734`** |
+| `ReactiveX/RxPY` | `351` | `83.5%` | **`0.6726`** |
+| `matthewwithanm/python-markdownify` | `233` | `92.3%` | **`0.6663`** |
+| `adamchainz/time-machine` | `403` | `79.7%` | **`0.6633`** |
+| `nipype/pydra` | `55` | `32.7%` | **`0.6554`** |
+| `sqlfluff/sqlfluff` | `1874` | `97.4%` | **`0.6551`** |
+| `datalad/datalad-next` | `315` | `87.3%` | **`0.6521`** |
+| `aio-libs/aiosmtpd` | `163` | `86.5%` | **`0.6488`** |
+| `python/cherry-picker` | `154` | `53.2%` | **`0.6482`** |
+| `tehmaze/ansi` | `52` | `1.9%` | **`0.6471`** |
+| `rapidpro/rapidpro-python` | `153` | `45.8%` | **`0.6464`** |
+| `magmax/python-inquirer` | `319` | `59.2%` | **`0.6455`** |
+| `ttu/ruuvitag-sensor` | `56` | `89.3%` | **`0.6433`** |
+| `stravalib/stravalib` | `184` | `56.5%` | **`0.6428`** |
+| `hgrecco/pint-pandas` | `212` | `87.7%` | **`0.6423`** |
+| `sendgrid/sendgrid-python` | `100` | `92.0%` | **`0.6393`** |
+| `tianocore/edk2-pytool-extensions` | `78` | `94.9%` | **`0.6385`** |
+| `ShawHahnLab/igseq` | `477` | `91.8%` | **`0.6348`** |
+| `scitokens/scitokens` | `98` | `66.3%` | **`0.6315`** |
+| `asottile/yesqa` | `269` | `97.4%` | **`0.6262`** |
+| `dlce-eva/python-nexus` | `146` | `63.0%` | **`0.6245`** |
+| `python-visualization/folium` | `342` | `83.6%` | **`0.6241`** |
+| `spdx/tools-python` | `940` | `88.5%` | **`0.6186`** |
+| `planetlabs/planet-client-python` | `376` | `84.6%` | **`0.6167`** |
+| `fatiando/pooch` | `349` | `79.9%` | **`0.6141`** |
+| `PlasmaPy/PlasmaPy` | `128` | `86.7%` | **`0.6126`** |
+| `ithaka/apiron` | `313` | `62.6%` | **`0.6126`** |
+| `ilevkivskyi/com2ann` | `300` | `84.7%` | **`0.6108`** |
+| `globocom/m3u8` | `605` | `97.2%` | **`0.6093`** |
+| `tsroten/dragonmapper` | `241` | `73.0%` | **`0.6087`** |
+| `aio-libs/aioftp` | `200` | `98.0%` | **`0.6046`** |
+| `robmarkcole/HASS-data-detective` | `106` | `68.9%` | **`0.6027`** |
+| `zopefoundation/Zope` | `164` | `91.5%` | **`0.6005`** |
+| `rigetti/pyquil` | `119` | `12.6%` | **`0.6000`** |
+| `deardurham/ciprs-reader` | `154` | `58.4%` | **`0.5978`** |
+| `microsoft/electionguard-python` | `353` | `79.9%` | **`0.5943`** |
+| `adamchainz/apig-wsgi` | `316` | `74.4%` | **`0.5925`** |
+| `Erotemic/ubelt` | `83` | `74.7%` | **`0.5922`** |
+| `smok-serwis/coolamqp` | `40` | `90.0%` | **`0.5903`** |
+| `omry/omegaconf` | `212` | `75.5%` | **`0.5874`** |
+| `fair-workflows/nanopub` | `75` | `50.7%` | **`0.5857`** |
+| `hynek/argon2-cffi` | `77` | `10.4%` | **`0.5851`** |
+| `drvinceknight/nbchkr` | `200` | `64.5%` | **`0.5842`** |
+| `lucidsushi/gs_pip_install` | `67` | `20.9%` | **`0.5822`** |
+| `pydata/pydata-google-auth` | `145` | `22.8%` | **`0.5808`** |
+| `iris-hep/qastle` | `288` | `71.9%` | **`0.5802`** |
+| `cisagov/check-cve-2019-19781` | `40` | `20.0%` | **`0.5801`** |
+| `ResearchObject/ro-crate-py` | `835` | `94.4%` | **`0.5785`** |
+| `zalando-stups/senza` | `479` | `95.4%` | **`0.5785`** |
+| `dirty-cat/dirty_cat` | `72` | `69.4%` | **`0.5782`** |
+| `zulip/zulip-terminal` | `221` | `79.6%` | **`0.5777`** |
+| `oasis-open/cti-taxii-client` | `265` | `62.6%` | **`0.5769`** |
+| `marshmallow-code/apispec` | `1187` | `93.3%` | **`0.5695`** |
+| `maxfischer2781/asyncstdlib` | `136` | `90.4%` | **`0.5625`** |
+| `3YOURMIND/django-migration-linter` | `292` | `65.8%` | **`0.5621`** |
+| `en0/dnry-config` | `65` | `10.8%` | **`0.5616`** |
+| `nickstenning/honcho` | `345` | `94.8%` | **`0.5533`** |
+| `googleapis/python-api-core` | `85` | `65.9%` | **`0.5520`** |
+| `kytos/python-openflow` | `291` | `87.3%` | **`0.5462`** |
+| `cuthbertLab/music21` | `311` | `73.6%` | **`0.5428`** |
+| `jonathanj/eliottree` | `102` | `71.6%` | **`0.5425`** |
+| `pypa/setuptools_scm` | `230` | `87.0%` | **`0.5414`** |
+| `disqus/python-phabricator` | `112` | `78.6%` | **`0.5388`** |
+| `spiral-project/ihatemoney` | `117` | `83.8%` | **`0.5376`** |
+| `Melevir/cognitive_complexity` | `297` | `91.2%` | **`0.5361`** |
+| `eEcoLiDAR/laserchicken` | `119` | `47.1%` | **`0.5344`** |
+| `PyFilesystem/pyfilesystem2` | `138` | `36.2%` | **`0.5335`** |
+| `KyleJamesWalker/yamlsettings` | `79` | `15.2%` | **`0.5299`** |
+| `mixkorshun/django-antispam` | `68` | `66.2%` | **`0.5208`** |
+| `PyThaiNLP/pythainlp` | `59` | `11.9%` | **`0.5192`** |
+| `lightstep/lightstep-tracer-python` | `107` | `72.9%` | **`0.5186`** |
+| `fnl/syntok` | `86` | `37.2%` | **`0.5145`** |
+| `python-control/python-control` | `62` | `56.5%` | **`0.5111`** |
+| `mc706/changelog-cli` | `106` | `23.6%` | **`0.5099`** |
+| `ppizarror/pygame-menu` | `224` | `70.1%` | **`0.5049`** |
+| `alephdata/followthemoney` | `117` | `60.7%` | **`0.5003`** |
+| `sdispater/pendulum` | `201` | `70.2%` | **`0.4998`** |
+| `stan-dev/pystan` | `66` | `43.9%` | **`0.4935`** |
+| `mapbox/mapbox-sdk-py` | `68` | `11.8%` | **`0.4865`** |
+| `fairlearn/fairlearn` | `671` | `92.1%` | **`0.4684`** |
+| `barrust/pyspellchecker` | `93` | `82.8%` | **`0.4675`** |
+| `sscpac/statick` | `108` | `88.9%` | **`0.4661`** |
+| `Infinidat/munch` | `114` | `57.0%` | **`0.4659`** |
+| `datadriventests/ddt` | `69` | `66.7%` | **`0.4617`** |
+| `bugsnag/bugsnag-python` | `116` | `72.4%` | **`0.4609`** |
+| `crccheck/project_runpy` | `69` | `75.4%` | **`0.4525`** |
+| `openlawlibrary/pygls` | `72` | `80.6%` | **`0.4501`** |
+| `kodemore/kink` | `139` | `58.3%` | **`0.4433`** |
+| `aequitas/python-rflink` | `49` | `6.1%` | **`0.4348`** |
+| `doccano/doccano` | `69` | `44.9%` | **`0.4266`** |
+| `canonical/operator` | `446` | `94.2%` | **`0.4263`** |
+| `awdeorio/mailmerge` | `342` | `84.5%` | **`0.4233`** |
+| `john-kurkowski/tldextract` | `72` | `48.6%` | **`0.4193`** |
+| `astarte-platform/astarte-device-sdk-python` | `36` | `38.9%` | **`0.4010`** |
+| `d3dave/cough` | `69` | `88.4%` | **`0.3750`** |
+| `getsentry/responses` | `956` | `91.8%` | **`0.3581`** |
+| `UC-Davis-molecular-computing/scadnano-python-package` | `102` | `58.8%` | **`0.3560`** |
+| `Backblaze/b2-sdk-python` | `112` | `12.5%` | **`0.3418`** |
+| `palantir/python-language-server` | `548` | `93.4%` | **`0.3318`** |
+| `package-url/packageurl-python` | `83` | `6.0%` | **`0.2949`** |
+| `scikit-hep/vector` | `138` | `29.7%` | **`0.2757`** |
+| `VirtusLab/git-machete` | `78` | `12.8%` | **`0.2684`** |
+| `konradhalas/dacite` | `74` | `17.6%` | **`0.2585`** |
+| `gibsramen/evident` | `115` | `54.8%` | **`0.2465`** |
+| `pyupio/changelogs` | `57` | `10.5%` | **`0.2157`** |
+| `marcelm/cutadapt` | `58` | `53.4%` | **`0.1780`** |
+| `laterpay/laterpay-client-python` | `93` | `62.4%` | **`0.1722`** |
+| `mherrmann/gitignore_parser` | `51` | `15.7%` | **`0.1570`** |
 
 ### Diagnostic Takeaways
 1. **Static AST blind spots drive False Negatives:** Many slipped failures have `call_graph_fan_in == 0` because Python plugins, CLI dispatchers, and reflection/dynamic imports hide call edges from static AST traversal.
 2. **Test-runner output variance drives False Positives:** Repositories using custom test harnesses or verbose logs without standard `N passed` summaries register `prev_test_pass_rate = 0.0`, causing $M_{\text{pre}}$ to over-penalize healthy edits.
-3. **High-signal repositories vs. domain shift:** Compact, idiomatic Python libraries generalize strongly (`AUROC > 0.75`), while large multi-backend repos (`iterative/dvc`) exhibit severe covariate shift without dense semantic code embeddings (`notebooks/train_colab.ipynb`).
-
----
-
-## 6. Step-Level Label Inheritance & Feature-Masking Audit (Task B0)
-
-| Model (`y_unverified_failure`, 10-Fold LORO, `n = 188,917` / `725` repos) | AUROC | PR-AUC | Lift vs. `0.9503` Base | Recall@90% Prec | Veto Precision (Calibrated Cutoff) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Deployed 5-seed `TabularPRMEnsemble`** (15 features) | **`0.6970`** | **`0.9760`** | `+0.0257` | `1.0000` (trivial\*) | **`98.95%`** (`+3.92 pp`, `8.81%` recall) |
-| **Step+Budget Logistic** (`step_frac`, `tokens_rem_frac`) | `0.6692` | `0.9730` | `+0.0227` | `1.0000` (trivial\*) | — |
-| **3-Feature Logistic** (`step_frac`, `source_diff_lines`, `test_diff_ratio`) | `0.6791` | `0.9746` | `+0.0243` | `1.0000` (trivial\*) | — |
-| **Content-Only Deployed Model** (`step_frac`, `tokens_rem_frac` masked to `0`) | **`0.5598`** (`-0.1373`) | `0.9603` | `+0.0100` | `1.0000` (trivial\*) | `98.10%` (`+3.07 pp`) |
-
-\*`Recall@90% Prec` is trivially `1.0000` because the `y_unverified_failure` base rate (`95.03%`, `179,523 / 188,917`) already exceeds `90%`.
-
-Across the `188,917` steps (`725` repositories), `186,949` steps (`98.96%`) satisfy `y_unverified_failure == (1 - y_pass)`, and `177,555` steps (`93.99%`) belong to failed episodes. A total of `145,734` steps (`77.14%` of all steps; `81.18%` of positive `y_unverified_failure` labels) are labeled bad solely because their episode failed at the end, even though `y_reg == 0` and `ast_parse_ok == 1` at that step. Because most step labels are inherited from episode outcomes, a two-feature logistic regression on `step_frac` and `tokens_rem_frac` alone reaches `0.6692` AUROC (`0.9730` PR-AUC), and adding `source_diff_lines` and `test_diff_ratio` in the 3-feature logistic baseline reaches `0.6791` AUROC (`0.9746` PR-AUC). When `step_frac` and `tokens_rem_frac` are masked out to zero in the deployed 5-seed `TabularPRMEnsemble`, AUROC drops by `-0.1373` from `0.6970` to `0.5598` (`0.9603` PR-AUC). At the calibrated veto cutoff, the full deployed ensemble achieves `98.95%` precision (`+3.92 pp` over the `95.03%` base rate) at `8.81%` recall, while the content-only masked ensemble drops to `98.10%` veto precision (`+3.07 pp`). On the alternative step-level regression target (`y_reg == 1`, `970` positives, `0.51%` base rate), a leakage-checked 10-fold LORO `HistGradientBoosting` classifier reaches `0.9328` AUROC (`0.8658` content-only; `0.6420` 3-feature logistic), but achieves only `0.1294` PR-AUC and `0.00%` recall at `90%` precision (see [BENCHMARKS.md](BENCHMARKS.md) for the full Task B1/B2 target evaluation).
-
----
-
-## 7. Test-Runner Parser Check
-
-Expanding `_parse_obs_telemetry` in `scripts/extract_features.py` for ReFrame, `nosetests`, standalone Python test scripts, and truncated pytest `AssertionError` while excluding `[File:` file-viewer output changed `prev_test_pass_rate` from `0.0` to `>0.0` on `518` steps (and cleared `2,059` false-positive `[File:` viewer parses), but re-evaluating under the same 10-fold LORO folds gave `0.6930` vs `0.6970`, so the deployed `0.6970` model was kept unchanged.
+3. **High-signal repositories vs. low-AUROC outliers:** Compact, idiomatic Python libraries generalize strongly (`AUROC > 0.75`), and large multi-backend repos such as `iterative/dvc` (`16,770` steps, `99.0%` bad rate, `0.7216` AUROC) still exceed the overall `0.7022` LORO AUROC, whereas low-AUROC outliers appear in smaller or low-failure-rate repos (`mherrmann/gitignore_parser` at `0.1570`, `laterpay/laterpay-client-python` at `0.1722`, `palantir/python-language-server` at `0.3318`, `getsentry/responses` at `0.3581`).
+4. **Superseded checkpoint file note:** Older pre-fix v1/v2 checkpoint snapshots in `checkpoints/error_analysis.json` (`43,943` steps, `250` repos) are superseded by `artifacts/error_analysis.json` (`188,917` steps, `725` repos).

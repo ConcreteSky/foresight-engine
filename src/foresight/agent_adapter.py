@@ -454,7 +454,7 @@ class ForesightAgentWrapper:
                 execution=outcome,
             )
 
-        # Snapshot verified checkpoint via non-polluting git write-tree (zero commits added to user branch!)
+        # Snapshot saved checkpoint via non-polluting git write-tree (zero commits added to user branch!)
         self._step_trees[selected_edit.step_idx] = self._snapshot_tree()
         self._history_files.append(set(selected_edit.file_updates.keys()))
         self._prev_exit_code = outcome.exit_code

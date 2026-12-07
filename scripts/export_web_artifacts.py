@@ -4,7 +4,7 @@ Strict Data Contract:
 - Every branch and node exported comes strictly from real streamed trajectories
   and real LORO out-of-fold predictions. Zero synthetic or hardcoded branches.
 - Tags exports honestly with ``data_tier`` ('local_smoke' vs 'production') so
-  smoke-test outputs are never mistaken for final Colab Pro + Exp 0B benchmarks.
+  smoke-test outputs are never mistaken for final Colab GPU + Exp 0B benchmarks.
 """
 
 from __future__ import annotations

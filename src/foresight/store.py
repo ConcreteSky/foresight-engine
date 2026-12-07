@@ -1,4 +1,4 @@
-"""DuckDB + Parquet trajectory and feature store (local CPU / Colab Pro only).
+"""DuckDB + Parquet trajectory and feature store (local CPU / Colab GPU only).
 
 Never imported by the Vercel FastAPI runtime.
 """

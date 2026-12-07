@@ -1,10 +1,11 @@
-"""Generate 4 publication-grade 300 DPI PNG + SVG figures directly from real artifacts/.
+"""Generate 5 publication-grade 300 DPI PNG + SVG figures directly from real artifacts/.
 
 Figures generated in ``docs/figures/``:
 1. ``fig1_loro_auroc_and_calibration``: Per-fold LORO AUROC + Selective Risk-Coverage curve.
-2. ``fig2_matched_token_benchmark``: 4-way Matched-Token-Budget Pareto comparison.
-3. ``fig3_ablations``: Auxiliary Dynamics, Tabular vs. Neural PRM, and Depth-1 vs. Full Tree ablations.
+2. ``fig2_matched_token_benchmark``: 4-way Equal Token Cap (40k) Pareto comparison.
+3. ``fig3_ablations``: Feature representation baseline (3-Feature LogReg vs. 15-Feature HGB vs. Gate 0A Target 0.72) and search policy ablations (Best-of-N vs. Depth-1 PRM vs. Full Foresight).
 4. ``fig4_case_study_tree``: Real held-out bug showing unsteered collapse vs. Foresight Golden Path.
+5. ``fig5_data_scaling``: Cross-repo LORO AUROC and ECE across 350, 750, and 1,500 issues.
 """
 
 from __future__ import annotations
@@ -136,7 +137,7 @@ def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> N
     ax1.set_xticklabels(names, fontsize=8.8)
     ax1.set_ylim(0, max(max(reg_rates), max(clean_rates)) + 5)
     ax1.set_ylabel("Percentage of Held-Out Issues (%)")
-    ax1.set_title(f"A. 4-Way Matched-Token Outcomes ({num_issues:,} Issues, 40k Budget)")
+    ax1.set_title(f"A. 4-Way Equal Token Cap Outcomes ({num_issues:,} Issues, 40k Budget)")
     ax1.grid(axis="y", alpha=0.7)
     ax1.legend(loc="upper left", fontsize=8.5)
 
@@ -176,8 +177,8 @@ def plot_fig2_matched_token_benchmark(bench: dict[str, Any], out_dir: Path) -> N
 def plot_fig3_ablations(bench: dict[str, Any], out_dir: Path) -> None:
     tr = bench.get("training_report", {})
     tab = tr.get("tabular_baseline", {})
-    logreg_3f = float(tr.get("trivial_logistic_baseline", {}).get("three_feature_auroc", 0.6791))
-    hgb_15f = float(tab.get("overall_auroc", 0.6970))
+    logreg_3f = float(tr.get("trivial_logistic_baseline", {}).get("three_feature_auroc", 0.6667))
+    hgb_15f = float(tab.get("overall_auroc", 0.7022))
     gate_target = float(tr.get("hard_gate_0a_target_auroc", 0.72))
     four = bench["four_way_benchmark"]
 

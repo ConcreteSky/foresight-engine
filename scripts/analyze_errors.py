@@ -1,7 +1,7 @@
 """Deep error analysis, failure-mode taxonomy, and calibration diagnostics (ECE / Brier).
 
 Runs strictly on real LORO out-of-fold predictions from ``data/step_features.parquet``
-and outputs ``checkpoints/error_analysis.json`` plus ``docs/ERROR_ANALYSIS.md``.
+and outputs ``artifacts/error_analysis.json`` plus ``docs/ERROR_ANALYSIS.md``.
 """
 # ruff: noqa: E501
 
@@ -92,10 +92,11 @@ def run_error_analysis(
     y_bad = np.asarray([int(r["y_unverified_failure"]) for r in records], dtype=np.int32)
     raw_risk = np.asarray([np.clip(1.0 - p.p_pass, 0.0, 1.0) for p in oof_preds], dtype=np.float64)
 
-    # Platt / logistic calibration on LORO out-of-fold risk scores
+    # In-sample Platt / logistic calibration on LORO out-of-fold risk scores (not nested OOF)
     lr = LogisticRegression(C=1.0, max_iter=500)
     lr.fit(raw_risk.reshape(-1, 1), y_bad)
     cal_risk = lr.predict_proba(raw_risk.reshape(-1, 1))[:, 1]
+    one_minus_p_pass_auroc = round(float(roc_auc_score(y_bad, raw_risk)), 4) if len(np.unique(y_bad)) >= 2 else 0.5
 
     ece_before = compute_ece(y_bad, raw_risk)
     ece_after = compute_ece(y_bad, cal_risk)
@@ -114,7 +115,7 @@ def run_error_analysis(
 
     indexed = list(zip(records, oof_preds, raw_risk, cal_risk))
 
-    # Sort descending by risk for False Positives
+    # Sort descending by risk for False Positives (fixed r_raw >= 0.5 cutoff, not calibrated veto gate)
     for rec, pred, r_raw, _r_cal in sorted(indexed, key=lambda x: x[2], reverse=True):
         if int(rec["y_unverified_failure"]) == 0 and r_raw >= 0.5:
             cat = categorize_false_positive(rec)
@@ -141,7 +142,7 @@ def run_error_analysis(
                     }
                 )
 
-    # Sort ascending by risk for False Negatives
+    # Sort ascending by risk for False Negatives (fixed r_raw < 0.5 cutoff, not calibrated veto gate)
     for rec, pred, r_raw, _r_cal in sorted(indexed, key=lambda x: x[2]):
         if int(rec["y_unverified_failure"]) == 1 and r_raw < 0.5:
             cat = categorize_false_negative(rec)
@@ -222,18 +223,21 @@ def run_error_analysis(
         "",
         "---",
         "",
-        "## 1. Calibration Quality (Before vs. After LORO Platt Calibration)",
+        "## 1. Calibration Quality (Before vs. In-Sample Platt Calibration on OOF Scores)",
         "",
-        "| Metric | Uncalibrated $1 - \\hat{p}_{\\text{pass}}$ | Post-LORO Calibrated Risk | Change |",
+        "| Metric | Uncalibrated $1 - \\hat{p}_{\\text{pass}}$ | In-Sample Platt Calibrated Risk | Change |",
         "| :--- | :---: | :---: | :---: |",
         f"| **Expected Calibration Error (ECE)** | `{ece_before:.4f}` | `{ece_after:.4f}` | `{ece_after - ece_before:+.4f}` |",
         f"| **Brier Score** | `{brier_before:.4f}` | `{brier_after:.4f}` | `{brier_after - brier_before:+.4f}` |",
-        f"| **Overall Cross-Repo AUROC** | `{cal.overall_auroc:.4f}` | `{cal.overall_auroc:.4f}` | Rank-preserving |",
+        f"| **Overall Cross-Repo AUROC ($1 - \\hat{{p}}_{{\\text{{pass}}}}$)** | `{one_minus_p_pass_auroc:.4f}` | `{one_minus_p_pass_auroc:.4f}` | Rank-preserving |",
+        f"| **Composite Cross-Repo AUROC ($1 - \\hat{{p}}_{{\\text{{pass}}}} + 0.5\\,\\hat{{p}}_{{\\text{{reg}}}}$)** | `{cal.overall_auroc:.4f}` | — | Composite score |",
         f"| **Tuned Veto Precision / Fork Rate** | — | **`{cal.veto_precision:.1%}`** / **`{cal.fork_rate:.1%}`** | $\\delta_{{\\text{{veto}}}}={cal.delta_veto:.4f}, \\sigma_{{\\text{{fork}}}}={cal.sigma_fork:.4f}$ |",
         "",
         "---",
         "",
-        "## 2. Failure-Mode Taxonomy",
+        "## 2. Failure-Mode Taxonomy (Diagnostic `r_raw >= 0.5` Cutoff)",
+        "",
+        "Note: Sections 2–4 apply a fixed diagnostic `1 - p_pass >= 0.5` cutoff (not the calibrated veto gate).",
         "",
         "### False Positives (Resolved Steps Falsely Flagged High-Risk)",
         "| Failure Category | Step Count |",
@@ -310,7 +314,7 @@ def run_error_analysis(
             "### Diagnostic Takeaways",
             "1. **Static AST blind spots drive False Negatives:** Many slipped failures have `call_graph_fan_in == 0` because Python plugins, CLI dispatchers, and reflection/dynamic imports hide call edges from static AST traversal.",
             "2. **Test-runner output variance drives False Positives:** Repositories using custom test harnesses or verbose logs without standard `N passed` summaries register `prev_test_pass_rate = 0.0`, causing $M_{\\text{pre}}$ to over-penalize healthy edits.",
-            "3. **High-signal repositories vs. domain shift:** Compact, idiomatic Python libraries generalize strongly (`AUROC > 0.75`), while large multi-backend repos (`iterative/dvc`) exhibit severe covariate shift without dense semantic code embeddings (`notebooks/train_colab.ipynb`).",
+            "3. **High-signal repositories vs. low-AUROC outliers:** Compact, idiomatic Python libraries generalize strongly (`AUROC > 0.75`), and large multi-backend repos such as `iterative/dvc` still exceed the dataset mean (`0.7216`), whereas small or low-failure-rate repos (`mherrmann/gitignore_parser`, `laterpay/laterpay-client-python`, `getsentry/responses`, `palantir/python-language-server`) exhibit low per-repo AUROC.",
             "",
         ]
     )
@@ -323,7 +327,7 @@ def run_error_analysis(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run deep LORO error analysis and taxonomy.")
     parser.add_argument("--features", default="data/step_features.parquet")
-    parser.add_argument("--out-json", default="checkpoints/error_analysis.json")
+    parser.add_argument("--out-json", default="artifacts/error_analysis.json")
     parser.add_argument("--out-md", default="docs/ERROR_ANALYSIS.md")
     args = parser.parse_args()
 

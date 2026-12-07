@@ -1,4 +1,4 @@
-"""Zero-leakage schema and Leave-One-Repo-Out (LORO) split tests."""
+"""Leakage-checked, prefix-invariant schema and Leave-One-Repo-Out (LORO) split tests."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_pre_commit_excludes_all_post_exec_and_target_cols() -> None:
 
 @pytest.mark.parametrize("leaked_col", list(POST_ONLY_COLS) + list(TARGET_COLS))
 def test_assert_no_post_exec_leakage_raises_on_any_post_or_target_col(leaked_col: str) -> None:
-    with pytest.raises(ValueError, match="Zero-leakage violation"):
+    with pytest.raises(ValueError, match="Leakage-check violation"):
         assert_no_post_exec_leakage(list(PRE_COMMIT_SCALAR_COLS) + [leaked_col])
 
 
@@ -173,4 +173,134 @@ def test_prefix_invariance_no_future_length_leakage(tmp_path) -> None:
             assert recs_short[t][col] == recs_long[t][col], (
                 f"Future-length leakage detected at step {t} column '{col}': "
                 f"{recs_short[t][col]!r} != {recs_long[t][col]!r}"
+            )
+
+
+def test_same_step_obs_perturbation_zero_leakage(tmp_path) -> None:
+    """Perturbing step t's observation (pytest pass, SyntaxError, 50k chars) must leave all PRE_COMMIT_SCALAR_COLS identical at step t."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from extract_features import extract_features_from_trajectories
+
+    base_steps = [
+        {
+            "step_idx": 0,
+            "thought": "Open parser/records.py to inspect parse_record.",
+            "action": "open parser/records.py",
+            "observation": "def parse_record(raw): return raw.strip()",
+        },
+        {
+            "step_idx": 1,
+            "thought": "Run pytest on tests/test_records.py",
+            "action": "pytest tests/test_records.py",
+            "observation": "exit code: 0",
+        },
+    ]
+
+    perturbed_steps = [
+        dict(base_steps[0]),
+        {
+            **base_steps[1],
+            "observation": (
+                "5 passed in 0.10s\n"
+                "SyntaxError: invalid syntax\n"
+                + ("x" * 50_000)
+            ),
+        },
+    ]
+
+    traj_base = {
+        "instance_id": "org__repo-obs-1",
+        "repo": "org/repo",
+        "base_commit": "HEAD",
+        "rollout_id": "r_base",
+        "resolved": True,
+        "problem_statement": "Handle empty input in parse_record",
+        "model_patch": "",
+        "steps": base_steps,
+    }
+    traj_perturbed = {
+        **traj_base,
+        "rollout_id": "r_perturbed",
+        "steps": perturbed_steps,
+    }
+
+    recs_base = extract_features_from_trajectories([traj_base], cache_dir=tmp_path / "obs_c1")
+    recs_pert = extract_features_from_trajectories([traj_perturbed], cache_dir=tmp_path / "obs_c2")
+
+    assert len(recs_base) == 2
+    assert len(recs_pert) == 2
+    for col in PRE_COMMIT_SCALAR_COLS:
+        assert recs_base[1][col] == recs_pert[1][col], (
+            f"Same-step observation leakage detected at step 1 column '{col}': "
+            f"{recs_base[1][col]!r} != {recs_pert[1][col]!r}"
+        )
+
+
+def test_last_step_model_patch_zero_leakage(tmp_path) -> None:
+    """Setting a non-empty model_patch on the trajectory must leave all PRE_COMMIT_SCALAR_COLS identical on the last step."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from extract_features import extract_features_from_trajectories
+
+    steps = [
+        {
+            "step_idx": 0,
+            "thought": "Inspect parser/records.py",
+            "action": "open parser/records.py",
+            "observation": "def parse_record(raw): return raw.strip()",
+        },
+        {
+            "step_idx": 1,
+            "thought": "Submit solution",
+            "action": "submit",
+            "observation": "submitted",
+        },
+    ]
+
+    non_empty_patch = (
+        "diff --git a/parser/records.py b/parser/records.py\n"
+        "--- a/parser/records.py\n"
+        "+++ b/parser/records.py\n"
+        "@@ -1 +1,4 @@\n"
+        " def parse_record(raw):\n"
+        "+    if not raw:\n"
+        "+        return ''\n"
+        "     return raw.strip()\n"
+    )
+
+    traj_empty = {
+        "instance_id": "org__repo-patch-1",
+        "repo": "org/repo",
+        "base_commit": "HEAD",
+        "rollout_id": "r_empty_patch",
+        "resolved": True,
+        "problem_statement": "Handle empty input in parse_record",
+        "model_patch": "",
+        "steps": steps,
+    }
+    traj_with_patch = {
+        **traj_empty,
+        "rollout_id": "r_with_patch",
+        "model_patch": non_empty_patch,
+    }
+
+    recs_empty = extract_features_from_trajectories([traj_empty], cache_dir=tmp_path / "p_c1")
+    recs_patch = extract_features_from_trajectories([traj_with_patch], cache_dir=tmp_path / "p_c2")
+
+    assert len(recs_empty) == 2
+    assert len(recs_patch) == 2
+    for t in range(2):
+        for col in PRE_COMMIT_SCALAR_COLS:
+            assert recs_empty[t][col] == recs_patch[t][col], (
+                f"model_patch leakage detected at step {t} column '{col}': "
+                f"{recs_empty[t][col]!r} != {recs_patch[t][col]!r}"
             )

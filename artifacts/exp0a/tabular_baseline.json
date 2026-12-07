@@ -5,86 +5,90 @@
   "num_repos": 725,
   "hard_gate_0a_target_auroc": 0.72,
   "tabular_baseline": {
-    "overall_auroc": 0.697,
-    "overall_auroc_no_aux": 0.697,
+    "overall_auroc": 0.7022,
+    "overall_auroc_no_aux": 0.7022,
     "per_repo_auroc": {
-      "fold_1 (26 repos)": 0.7132,
-      "fold_2 (62 repos)": 0.709,
-      "fold_3 (75 repos)": 0.7687,
-      "fold_4 (79 repos)": 0.7088,
-      "fold_5 (80 repos)": 0.6659,
-      "fold_6 (80 repos)": 0.7133,
-      "fold_7 (80 repos)": 0.6713,
-      "fold_8 (81 repos)": 0.6779,
-      "fold_9 (81 repos)": 0.7174,
-      "fold_10 (81 repos)": 0.6769
+      "fold_1 (26 repos)": 0.7558,
+      "fold_2 (62 repos)": 0.718,
+      "fold_3 (75 repos)": 0.7788,
+      "fold_4 (79 repos)": 0.7176,
+      "fold_5 (80 repos)": 0.6723,
+      "fold_6 (80 repos)": 0.7208,
+      "fold_7 (80 repos)": 0.6665,
+      "fold_8 (81 repos)": 0.684,
+      "fold_9 (81 repos)": 0.707,
+      "fold_10 (81 repos)": 0.6794
     },
-    "delta_veto": 0.05048,
-    "sigma_fork": 0.01154,
-    "veto_precision": 0.9895,
-    "base_failure_rate": 0.9503,
-    "veto_recall_on_fail": 0.0881,
-    "false_veto_rate_on_pass": 0.0179,
-    "fork_rate": 0.1499,
+    "delta_veto": 0.05621,
+    "sigma_fork": 0.01115,
+    "veto_precision": 0.9859,
+    "base_failure_rate": 0.9461,
+    "veto_recall_on_fail": 0.0866,
+    "false_veto_rate_on_pass": 0.0217,
+    "fork_rate": 0.1498,
     "risk_coverage_curve": [
       {
         "coverage": 0.1,
-        "selective_risk": 0.0152,
-        "max_sigma": 0.00164
+        "selective_risk": 0.01,
+        "max_sigma": 0.00156
       },
       {
         "coverage": 0.2,
-        "selective_risk": 0.0214,
-        "max_sigma": 0.00232
+        "selective_risk": 0.022,
+        "max_sigma": 0.00229
       },
       {
         "coverage": 0.3,
-        "selective_risk": 0.0264,
-        "max_sigma": 0.00302
+        "selective_risk": 0.028,
+        "max_sigma": 0.00299
       },
       {
         "coverage": 0.4,
-        "selective_risk": 0.0311,
-        "max_sigma": 0.00376
+        "selective_risk": 0.0338,
+        "max_sigma": 0.00374
       },
       {
         "coverage": 0.5,
-        "selective_risk": 0.0354,
-        "max_sigma": 0.00461
+        "selective_risk": 0.0386,
+        "max_sigma": 0.00445
       },
       {
         "coverage": 0.6,
-        "selective_risk": 0.0388,
-        "max_sigma": 0.00561
+        "selective_risk": 0.0423,
+        "max_sigma": 0.00543
       },
       {
         "coverage": 0.7,
-        "selective_risk": 0.0427,
-        "max_sigma": 0.00694
+        "selective_risk": 0.0451,
+        "max_sigma": 0.00682
       },
       {
         "coverage": 0.8,
-        "selective_risk": 0.0461,
-        "max_sigma": 0.00942
+        "selective_risk": 0.0485,
+        "max_sigma": 0.00919
       },
       {
         "coverage": 0.9,
-        "selective_risk": 0.0486,
-        "max_sigma": 0.01476
+        "selective_risk": 0.0513,
+        "max_sigma": 0.01406
       },
       {
         "coverage": 1.0,
-        "selective_risk": 0.0513,
-        "max_sigma": 0.31437
+        "selective_risk": 0.0542,
+        "max_sigma": 0.22858
       }
+    ]
+  },
+  "trivial_logistic_baseline": {
+    "three_feature_auroc": 0.6667,
+    "two_feature_auroc": 0.6639,
+    "features": [
+      "step_frac",
+      "source_diff_lines",
+      "test_diff_ratio"
     ]
   },
   "neural_ensemble": {
     "status": "skipped"
-  },
-  "trivial_2feature_logreg_loro_auroc": 0.6722,
-  "trivial_2feature_cols": [
-    "step_frac",
-    "diff_lines_total"
-  ]
+  }
 }

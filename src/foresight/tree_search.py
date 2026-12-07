@@ -214,7 +214,7 @@ def format_backtrack_summary(
     short_trace = " | ".join(trace_snippet[-3:]) if trace_snippet else "No stderr captured."
     return (
         f"[Foresight Backtrack Summary]\n"
-        f"- Rolled back from step {aborted_step} to verified checkpoint step {target_step}.\n"
+        f"- Rolled back from step {aborted_step} to saved checkpoint step {target_step}.\n"
         f"- Aborted edit: {aborted_edit or 'unspecified edit'}\n"
         f"- Call-graph blast radius: {blast_radius} caller files\n"
         f"- Failure trace: {short_trace[:320]}\n"

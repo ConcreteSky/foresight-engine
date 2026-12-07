@@ -1,9 +1,9 @@
-"""Matched-token-budget 4-way evaluation baselines & Foresight Tree Search policy.
+"""Equal Token Cap (40k) 4-way evaluation baselines & Foresight Tree Search policy.
 
 Evaluates four policies on identical multi-rollout issue bundles under the exact
-same total token budget:
+same total token cap (40k tokens):
 1. Strong Heuristic Baseline (repro-first + ruff/diff-bloat guard + regression backtrack)
-2. Matched-Token Best-of-N (unsteered parallel rollouts at equal token budget)
+2. Equal Token Cap (40k) Best-of-N (unsteered parallel rollouts capped at 40k tokens)
 3. Depth-1 PRM (Pre-Commit M_pre gate only; no backtracking tree, no worktree forking)
 4. Full Uncertainty-Gated Foresight Tree Search (M_pre + M_post additive backtrack + 2-worktree fork)
 """
@@ -301,6 +301,8 @@ def run_full_foresight_tree_search(
                 break
 
             # Enforce per-issue fork cap so Blind-Spot forking stays selective
+            # Note (D-11): gate_proposed_action increments ctrl.total_vetoes on all steps
+            # (including s_idx == 0), while `if s_idx > 0` below skips acting/charging on step-0 vetoes.
             effective_sigma = pre.sigma if ctrl.total_forks < gating_cfg.max_forks_per_issue else 0.0
             gate = ctrl.gate_proposed_action(
                 v_pre=pre.value, v_post_prev=v_prev, sigma=effective_sigma
@@ -410,7 +412,7 @@ def evaluate_four_way_benchmark(
     backtrack_cfg: BacktrackConfig | None = None,
     bench_cfg: BenchmarkConfig | None = None,
 ) -> dict[str, Any]:
-    """Run all 4 policies on identical held-out issues at matched token budget."""
+    """Run all 4 policies on identical held-out issues under an equal token cap (40k)."""
     g_cfg = gating_cfg or GatingConfig()
     b_cfg = backtrack_cfg or BacktrackConfig()
     m_cfg = bench_cfg or BenchmarkConfig()

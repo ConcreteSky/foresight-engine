@@ -2,38 +2,34 @@
   "compute_env": "local_cpu",
   "num_step_records": 188917,
   "num_repos": 725,
-  "overall_auroc": 0.697,
+  "overall_auroc": 0.7022,
   "calibration": {
-    "ece_before": 0.0102,
-    "ece_after": 0.004,
-    "brier_before": 0.0466,
-    "brier_after": 0.0468,
-    "delta_veto": 0.05048,
-    "sigma_fork": 0.01154,
-    "veto_precision": 0.9895,
-    "fork_rate": 0.1499
+    "ece_before": 0.0061,
+    "ece_after": 0.0031,
+    "brier_before": 0.0496,
+    "brier_after": 0.0499,
+    "delta_veto": 0.05621,
+    "sigma_fork": 0.01115,
+    "veto_precision": 0.9859,
+    "fork_rate": 0.1498
   },
   "fp_taxonomy": {
-    "Cross-repo test-runner variance (unparsed test output)": 8357,
-    "Early-stage exploratory edit before repro test stabilization": 649,
-    "Iterative debugging on target file flagged as thrashing": 380,
-    "Legitimate multi-file refactor penalized as bloat": 8
+    "Cross-repo test-runner variance (unparsed test output)": 9106,
+    "Early-stage exploratory edit before repro test stabilization": 679,
+    "Iterative debugging on target file flagged as thrashing": 390,
+    "Legitimate multi-file refactor penalized as bloat": 6
   },
-  "fn_taxonomy": {
-    "Late-stage subtle edge-case bug with clean syntax": 10,
-    "Dynamic/reflection calls invisible to static AST fan-in": 3,
-    "Localized edit passing local checks but failing hidden test suite": 1
-  },
+  "fn_taxonomy": {},
   "top_10_false_positives": [
     {
       "instance_id": "kodemore__kink-43",
       "repo": "kodemore/kink",
       "rollout_id": "kodemore__kink-43__r18674",
       "step_idx": 25,
-      "p_pass": 0.00287,
-      "p_reg": 0.00079,
-      "sigma": 0.00169,
-      "raw_risk": 0.9971,
+      "p_pass": 0.00241,
+      "p_reg": 0.00084,
+      "sigma": 0.00077,
+      "raw_risk": 0.9976,
       "source_diff_lines": 0,
       "test_diff_lines": 0,
       "call_graph_fan_in": 0,
@@ -42,62 +38,30 @@
       "action_summary": "The error indicates that the `bind` method of the `inject` module does not accept the `use_factory` keyword argument. Th"
     },
     {
-      "instance_id": "canonical__operator-1024",
-      "repo": "canonical/operator",
-      "rollout_id": "canonical__operator-1024__r14148",
-      "step_idx": 25,
-      "p_pass": 0.00431,
-      "p_reg": 0.01872,
-      "sigma": 0.01213,
-      "raw_risk": 0.9957,
-      "source_diff_lines": 1,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "thrash_ratio_prev": 0.5,
-      "category": "Iterative debugging on target file flagged as thrashing",
-      "action_summary": "The error indicates that the `Container` class requires a `backend` argument during initialization. To fix this, we need"
-    },
-    {
-      "instance_id": "Infinidat__munch-52",
-      "repo": "Infinidat/munch",
-      "rollout_id": "Infinidat__munch-52__r29726",
-      "step_idx": 15,
-      "p_pass": 0.0061,
-      "p_reg": 0.00042,
-      "sigma": 0.00091,
-      "raw_risk": 0.9939,
+      "instance_id": "laterpay__laterpay-client-python-85",
+      "repo": "laterpay/laterpay-client-python",
+      "rollout_id": "laterpay__laterpay-client-python-85__r09105",
+      "step_idx": 38,
+      "p_pass": 0.00556,
+      "p_reg": 0.00111,
+      "sigma": 0.0008,
+      "raw_risk": 0.9944,
       "source_diff_lines": 0,
       "test_diff_lines": 0,
       "call_graph_fan_in": 0,
       "thrash_ratio_prev": 0.0,
       "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "We have reached the end of the file, and we still have not located the `Munch.fromYAML` method. Since the goal is to cre"
-    },
-    {
-      "instance_id": "getsentry__responses-530",
-      "repo": "getsentry/responses",
-      "rollout_id": "getsentry__responses-530__r20862",
-      "step_idx": 33,
-      "p_pass": 0.00696,
-      "p_reg": 0.0001,
-      "sigma": 0.00184,
-      "raw_risk": 0.993,
-      "source_diff_lines": 11,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "thrash_ratio_prev": 1.0,
-      "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "It seems that the indentation error is still present. Let's attempt to fix this by ensuring the `return` statement is co"
+      "action_summary": "The code in the `create_base_message` function has been updated to handle byte strings by decoding them before they are "
     },
     {
       "instance_id": "iterative__dvc-7234",
       "repo": "iterative/dvc",
       "rollout_id": "iterative__dvc-7234__r18436",
-      "step_idx": 37,
-      "p_pass": 0.00706,
-      "p_reg": 0.00011,
-      "sigma": 0.00105,
-      "raw_risk": 0.9929,
+      "step_idx": 39,
+      "p_pass": 0.00587,
+      "p_reg": 7e-05,
+      "sigma": 0.00299,
+      "raw_risk": 0.9941,
       "source_diff_lines": 22,
       "test_diff_lines": 0,
       "call_graph_fan_in": 1,
@@ -106,14 +70,94 @@
       "action_summary": "The output is still not correct for the Windows-style path. We need to ensure that the drive letter is handled correctly"
     },
     {
+      "instance_id": "canonical__operator-1024",
+      "repo": "canonical/operator",
+      "rollout_id": "canonical__operator-1024__r14148",
+      "step_idx": 30,
+      "p_pass": 0.00599,
+      "p_reg": 0.0001,
+      "sigma": 0.00127,
+      "raw_risk": 0.994,
+      "source_diff_lines": 14,
+      "test_diff_lines": 0,
+      "call_graph_fan_in": 13,
+      "thrash_ratio_prev": 0.5,
+      "category": "Iterative debugging on target file flagged as thrashing",
+      "action_summary": "The error indicates that the `make_dir` method is being called on a `None` object. This is because the `_pebble` attribu"
+    },
+    {
+      "instance_id": "ithaka__apiron-38",
+      "repo": "ithaka/apiron",
+      "rollout_id": "ithaka__apiron-38__r27425",
+      "step_idx": 35,
+      "p_pass": 0.00693,
+      "p_reg": 0.00105,
+      "sigma": 0.00136,
+      "raw_risk": 0.9931,
+      "source_diff_lines": 0,
+      "test_diff_lines": 0,
+      "call_graph_fan_in": 0,
+      "thrash_ratio_prev": 0.0,
+      "category": "Cross-repo test-runner variance (unparsed test output)",
+      "action_summary": "rm doesn't have any output when it deletes successfully, so that must have worked. Now that we have fixed the issue, we "
+    },
+    {
+      "instance_id": "getsentry__responses-530",
+      "repo": "getsentry/responses",
+      "rollout_id": "getsentry__responses-530__r20863",
+      "step_idx": 16,
+      "p_pass": 0.00697,
+      "p_reg": 0.00018,
+      "sigma": 0.00392,
+      "raw_risk": 0.993,
+      "source_diff_lines": 8,
+      "test_diff_lines": 0,
+      "call_graph_fan_in": 4,
+      "thrash_ratio_prev": 0.75,
+      "category": "Iterative debugging on target file flagged as thrashing",
+      "action_summary": "It looks like the execution timed out. Let's try to edit the file again with a smaller range."
+    },
+    {
+      "instance_id": "Infinidat__munch-52",
+      "repo": "Infinidat/munch",
+      "rollout_id": "Infinidat__munch-52__r29726",
+      "step_idx": 15,
+      "p_pass": 0.00774,
+      "p_reg": 0.00059,
+      "sigma": 0.00116,
+      "raw_risk": 0.9923,
+      "source_diff_lines": 0,
+      "test_diff_lines": 0,
+      "call_graph_fan_in": 0,
+      "thrash_ratio_prev": 0.0,
+      "category": "Cross-repo test-runner variance (unparsed test output)",
+      "action_summary": "We have reached the end of the file, and we still have not located the `Munch.fromYAML` method. Since the goal is to cre"
+    },
+    {
+      "instance_id": "gibsramen__evident-23",
+      "repo": "gibsramen/evident",
+      "rollout_id": "gibsramen__evident-23__r01894",
+      "step_idx": 37,
+      "p_pass": 0.00788,
+      "p_reg": 0.00154,
+      "sigma": 0.00237,
+      "raw_risk": 0.9921,
+      "source_diff_lines": 0,
+      "test_diff_lines": 0,
+      "call_graph_fan_in": 0,
+      "thrash_ratio_prev": 0.25,
+      "category": "Cross-repo test-runner variance (unparsed test output)",
+      "action_summary": "The test script has been updated. Now, let's run the test script again to verify that the `OnlyOneCategoryError` handles"
+    },
+    {
       "instance_id": "stravalib__stravalib-309",
       "repo": "stravalib/stravalib",
       "rollout_id": "stravalib__stravalib-309__r13651",
       "step_idx": 35,
-      "p_pass": 0.00745,
-      "p_reg": 0.00055,
-      "sigma": 0.00063,
-      "raw_risk": 0.9926,
+      "p_pass": 0.00824,
+      "p_reg": 0.00098,
+      "sigma": 0.0009,
+      "raw_risk": 0.9918,
       "source_diff_lines": 0,
       "test_diff_lines": 0,
       "call_graph_fan_in": 0,
@@ -122,1312 +166,1241 @@
       "action_summary": "The code has been updated to handle bytes and bytearray objects for the `activity_file` parameter. Now, we should run th"
     },
     {
-      "instance_id": "mc706__changelog-cli-34",
-      "repo": "mc706/changelog-cli",
-      "rollout_id": "mc706__changelog-cli-34__r16058",
-      "step_idx": 38,
-      "p_pass": 0.00756,
-      "p_reg": 0.00082,
-      "sigma": 0.00159,
-      "raw_risk": 0.9924,
+      "instance_id": "joke2k__faker-828",
+      "repo": "joke2k/faker",
+      "rollout_id": "joke2k__faker-828__r02077",
+      "step_idx": 25,
+      "p_pass": 0.00879,
+      "p_reg": 0.00018,
+      "sigma": 0.00363,
+      "raw_risk": 0.9912,
       "source_diff_lines": 0,
       "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
+      "call_graph_fan_in": 80,
       "thrash_ratio_prev": 0.0,
       "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "The `changelog current` command has confirmed that the version is now 6.0.0, which indicates that the release process co"
-    },
-    {
-      "instance_id": "laterpay__laterpay-client-python-85",
-      "repo": "laterpay/laterpay-client-python",
-      "rollout_id": "laterpay__laterpay-client-python-85__r09105",
-      "step_idx": 32,
-      "p_pass": 0.00771,
-      "p_reg": 0.00088,
-      "sigma": 0.00101,
-      "raw_risk": 0.9923,
-      "source_diff_lines": 0,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "thrash_ratio_prev": 0.0,
-      "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "The `create_HMAC` function updates the authentication code with each part passed to it. The issue might lie in how the p"
-    },
-    {
-      "instance_id": "scikit-hep__vector-444",
-      "repo": "scikit-hep/vector",
-      "rollout_id": "scikit-hep__vector-444__r29527",
-      "step_idx": 29,
-      "p_pass": 0.00773,
-      "p_reg": 0.00021,
-      "sigma": 0.00139,
-      "raw_risk": 0.9923,
-      "source_diff_lines": 6,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "thrash_ratio_prev": 0.25,
-      "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "We are now at the `__pow__` method in the `object.py` file. To isolate the issue from the `numpy.power` function, we can"
-    },
-    {
-      "instance_id": "gibsramen__evident-23",
-      "repo": "gibsramen/evident",
-      "rollout_id": "gibsramen__evident-23__r01894",
-      "step_idx": 37,
-      "p_pass": 0.00814,
-      "p_reg": 0.00069,
-      "sigma": 0.00276,
-      "raw_risk": 0.9919,
-      "source_diff_lines": 0,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "thrash_ratio_prev": 0.25,
-      "category": "Cross-repo test-runner variance (unparsed test output)",
-      "action_summary": "The test script has been updated. Now, let's run the test script again to verify that the `OnlyOneCategoryError` handles"
+      "action_summary": "It seems that the `name_male` function is defined in the `faker/providers/person/__init__.py` file. Let's open that file"
     }
   ],
-  "top_10_false_negatives": [
-    {
-      "instance_id": "gibsramen__evident-23",
-      "repo": "gibsramen/evident",
-      "rollout_id": "gibsramen__evident-23__r01899",
-      "step_idx": 22,
-      "p_pass": 0.69473,
-      "p_reg": 0.25416,
-      "sigma": 0.15585,
-      "raw_risk": 0.3053,
-      "source_diff_lines": 0,
-      "test_diff_lines": 0,
-      "call_graph_fan_in": 0,
-      "step_frac": 0.7333,
-      "category": "Late-stage subtle edge-case bug with clean syntax",
-      "action_summary": "The code has been updated to ensure that the `value` variable is defined before it is used. Now, let's run the test scri"
-    }
-  ],
+  "top_10_false_negatives": [],
   "per_repo_mixed_outcome_auroc": [
     {
       "repo": "python-metar/python-metar",
       "num_steps": 344,
-      "bad_rate": 0.8663,
-      "auroc": 0.9525
+      "bad_rate": 0.8517,
+      "auroc": 0.9715
     },
     {
-      "repo": "Bachmann1234/diff_cover",
-      "num_steps": 209,
-      "bad_rate": 0.8038,
-      "auroc": 0.8976
-    },
-    {
-      "repo": "stfc/PSyclone",
-      "num_steps": 561,
-      "bad_rate": 0.984,
-      "auroc": 0.8971
+      "repo": "ftao/python-ifcfg",
+      "num_steps": 29,
+      "bad_rate": 0.0345,
+      "auroc": 0.9643
     },
     {
       "repo": "jmcnamara/XlsxWriter",
       "num_steps": 244,
-      "bad_rate": 0.7951,
-      "auroc": 0.891
+      "bad_rate": 0.7705,
+      "auroc": 0.9197
     },
     {
-      "repo": "tobymao/sqlglot",
-      "num_steps": 5717,
-      "bad_rate": 0.999,
-      "auroc": 0.8802
+      "repo": "Bachmann1234/diff_cover",
+      "num_steps": 209,
+      "bad_rate": 0.7751,
+      "auroc": 0.918
     },
     {
-      "repo": "django/asgiref",
-      "num_steps": 273,
-      "bad_rate": 0.8571,
-      "auroc": 0.8547
-    },
-    {
-      "repo": "reframe-hpc/reframe",
-      "num_steps": 1108,
-      "bad_rate": 0.9973,
-      "auroc": 0.8511
-    },
-    {
-      "repo": "line/line-bot-sdk-python",
-      "num_steps": 133,
-      "bad_rate": 0.6617,
-      "auroc": 0.8489
-    },
-    {
-      "repo": "Backblaze/B2_Command_Line_Tool",
-      "num_steps": 392,
-      "bad_rate": 0.9617,
-      "auroc": 0.847
-    },
-    {
-      "repo": "zopefoundation/DocumentTemplate",
-      "num_steps": 225,
-      "bad_rate": 0.8178,
-      "auroc": 0.847
-    },
-    {
-      "repo": "PyCQA/pyflakes",
-      "num_steps": 1611,
-      "bad_rate": 0.9441,
-      "auroc": 0.8382
-    },
-    {
-      "repo": "geomet/geomet",
-      "num_steps": 118,
-      "bad_rate": 0.5678,
-      "auroc": 0.8349
-    },
-    {
-      "repo": "johnsyweb/python_sparse_list",
-      "num_steps": 54,
-      "bad_rate": 0.4815,
-      "auroc": 0.8262
-    },
-    {
-      "repo": "pylint-dev/astroid",
-      "num_steps": 1229,
-      "bad_rate": 0.9797,
-      "auroc": 0.8241
-    },
-    {
-      "repo": "python-babel/flask-babel",
-      "num_steps": 69,
-      "bad_rate": 0.942,
-      "auroc": 0.8212
-    },
-    {
-      "repo": "adafruit/Adafruit_CircuitPython_GPS",
-      "num_steps": 74,
-      "bad_rate": 0.7703,
-      "auroc": 0.8142
-    },
-    {
-      "repo": "sciunto-org/python-bibtexparser",
-      "num_steps": 956,
-      "bad_rate": 0.9487,
-      "auroc": 0.8137
+      "repo": "stfc/PSyclone",
+      "num_steps": 561,
+      "bad_rate": 0.9786,
+      "auroc": 0.9072
     },
     {
       "repo": "duo-labs/parliament",
       "num_steps": 70,
-      "bad_rate": 0.7143,
-      "auroc": 0.807
+      "bad_rate": 0.6714,
+      "auroc": 0.8959
     },
     {
-      "repo": "fsspec/filesystem_spec",
-      "num_steps": 312,
-      "bad_rate": 0.9776,
-      "auroc": 0.8061
+      "repo": "Knio/pynmea2",
+      "num_steps": 81,
+      "bad_rate": 0.3704,
+      "auroc": 0.8856
     },
     {
-      "repo": "matchms/matchms",
-      "num_steps": 835,
-      "bad_rate": 0.976,
-      "auroc": 0.8043
+      "repo": "tobymao/sqlglot",
+      "num_steps": 5717,
+      "bad_rate": 0.9988,
+      "auroc": 0.8811
+    },
+    {
+      "repo": "django/asgiref",
+      "num_steps": 273,
+      "bad_rate": 0.8425,
+      "auroc": 0.8783
+    },
+    {
+      "repo": "reframe-hpc/reframe",
+      "num_steps": 1108,
+      "bad_rate": 0.9964,
+      "auroc": 0.8544
+    },
+    {
+      "repo": "line/line-bot-sdk-python",
+      "num_steps": 133,
+      "bad_rate": 0.6391,
+      "auroc": 0.8521
+    },
+    {
+      "repo": "zopefoundation/DocumentTemplate",
+      "num_steps": 225,
+      "bad_rate": 0.7956,
+      "auroc": 0.851
+    },
+    {
+      "repo": "geomet/geomet",
+      "num_steps": 118,
+      "bad_rate": 0.5339,
+      "auroc": 0.8505
     },
     {
       "repo": "reata/sqllineage",
       "num_steps": 761,
-      "bad_rate": 0.9711,
-      "auroc": 0.7989
+      "bad_rate": 0.9698,
+      "auroc": 0.8493
+    },
+    {
+      "repo": "Backblaze/B2_Command_Line_Tool",
+      "num_steps": 392,
+      "bad_rate": 0.9566,
+      "auroc": 0.8476
+    },
+    {
+      "repo": "fsspec/filesystem_spec",
+      "num_steps": 312,
+      "bad_rate": 0.9744,
+      "auroc": 0.8433
+    },
+    {
+      "repo": "PyCQA/pyflakes",
+      "num_steps": 1611,
+      "bad_rate": 0.9392,
+      "auroc": 0.8359
+    },
+    {
+      "repo": "hugovk/pypistats",
+      "num_steps": 79,
+      "bad_rate": 0.6456,
+      "auroc": 0.8253
+    },
+    {
+      "repo": "johnsyweb/python_sparse_list",
+      "num_steps": 54,
+      "bad_rate": 0.4074,
+      "auroc": 0.8239
+    },
+    {
+      "repo": "matchms/matchms",
+      "num_steps": 835,
+      "bad_rate": 0.9725,
+      "auroc": 0.8196
+    },
+    {
+      "repo": "pylint-dev/astroid",
+      "num_steps": 1229,
+      "bad_rate": 0.9772,
+      "auroc": 0.8157
+    },
+    {
+      "repo": "scrapinghub/price-parser",
+      "num_steps": 221,
+      "bad_rate": 0.9276,
+      "auroc": 0.8139
+    },
+    {
+      "repo": "pvlib/pvlib-python",
+      "num_steps": 1707,
+      "bad_rate": 0.9678,
+      "auroc": 0.8129
+    },
+    {
+      "repo": "sciunto-org/python-bibtexparser",
+      "num_steps": 956,
+      "bad_rate": 0.9435,
+      "auroc": 0.8097
+    },
+    {
+      "repo": "asottile/pyupgrade",
+      "num_steps": 2471,
+      "bad_rate": 0.9656,
+      "auroc": 0.8095
+    },
+    {
+      "repo": "fronzbot/blinkpy",
+      "num_steps": 148,
+      "bad_rate": 0.7432,
+      "auroc": 0.8081
+    },
+    {
+      "repo": "python-adaptive/adaptive",
+      "num_steps": 240,
+      "bad_rate": 0.7458,
+      "auroc": 0.8047
+    },
+    {
+      "repo": "mkdocs/mkdocs",
+      "num_steps": 514,
+      "bad_rate": 0.8288,
+      "auroc": 0.8005
+    },
+    {
+      "repo": "networkx/networkx",
+      "num_steps": 842,
+      "bad_rate": 0.9335,
+      "auroc": 0.8
     },
     {
       "repo": "marshmallow-code/flask-smorest",
       "num_steps": 325,
       "bad_rate": 0.9631,
-      "auroc": 0.7967
-    },
-    {
-      "repo": "pvlib/pvlib-python",
-      "num_steps": 1707,
-      "bad_rate": 0.9713,
-      "auroc": 0.7965
-    },
-    {
-      "repo": "scrapinghub/price-parser",
-      "num_steps": 221,
-      "bad_rate": 0.9367,
-      "auroc": 0.7955
-    },
-    {
-      "repo": "asottile/pyupgrade",
-      "num_steps": 2471,
-      "bad_rate": 0.9688,
-      "auroc": 0.7952
-    },
-    {
-      "repo": "fronzbot/blinkpy",
-      "num_steps": 148,
-      "bad_rate": 0.7635,
-      "auroc": 0.7924
-    },
-    {
-      "repo": "mkdocs/mkdocs",
-      "num_steps": 514,
-      "bad_rate": 0.8385,
-      "auroc": 0.7913
-    },
-    {
-      "repo": "pypa/cibuildwheel",
-      "num_steps": 202,
-      "bad_rate": 0.703,
-      "auroc": 0.7903
-    },
-    {
-      "repo": "networkx/networkx",
-      "num_steps": 842,
-      "bad_rate": 0.9406,
-      "auroc": 0.7895
-    },
-    {
-      "repo": "auth0/auth0-python",
-      "num_steps": 498,
-      "bad_rate": 0.7972,
-      "auroc": 0.7872
-    },
-    {
-      "repo": "ameily/cincoconfig",
-      "num_steps": 276,
-      "bad_rate": 0.9457,
-      "auroc": 0.7857
-    },
-    {
-      "repo": "PEtab-dev/libpetab-python",
-      "num_steps": 390,
-      "bad_rate": 0.9641,
-      "auroc": 0.7835
+      "auroc": 0.799
     },
     {
       "repo": "bihealth/biomedsheets",
       "num_steps": 193,
-      "bad_rate": 0.9171,
-      "auroc": 0.7821
-    },
-    {
-      "repo": "python-adaptive/adaptive",
-      "num_steps": 240,
-      "bad_rate": 0.7708,
-      "auroc": 0.7816
-    },
-    {
-      "repo": "Textualize/textual",
-      "num_steps": 822,
-      "bad_rate": 0.9063,
-      "auroc": 0.7771
-    },
-    {
-      "repo": "karlicoss/promnesia",
-      "num_steps": 120,
-      "bad_rate": 0.9083,
-      "auroc": 0.769
-    },
-    {
-      "repo": "asottile/dead",
-      "num_steps": 201,
-      "bad_rate": 0.9204,
-      "auroc": 0.7676
-    },
-    {
-      "repo": "hugovk/pypistats",
-      "num_steps": 79,
-      "bad_rate": 0.6962,
-      "auroc": 0.7663
-    },
-    {
-      "repo": "pydantic/pydantic",
-      "num_steps": 10509,
-      "bad_rate": 0.9517,
-      "auroc": 0.7638
-    },
-    {
-      "repo": "marcosschroh/dataclasses-avroschema",
-      "num_steps": 351,
-      "bad_rate": 0.9772,
-      "auroc": 0.7589
+      "bad_rate": 0.9119,
+      "auroc": 0.7968
     },
     {
       "repo": "robotpy/robotpy-cppheaderparser",
       "num_steps": 505,
-      "bad_rate": 0.7901,
-      "auroc": 0.7571
-    },
-    {
-      "repo": "cta-observatory/pyirf",
-      "num_steps": 188,
-      "bad_rate": 0.734,
-      "auroc": 0.7567
-    },
-    {
-      "repo": "mps-gmbh/hl7-parser",
-      "num_steps": 444,
-      "bad_rate": 0.9122,
-      "auroc": 0.7545
-    },
-    {
-      "repo": "mathandy/svgpathtools",
-      "num_steps": 147,
-      "bad_rate": 0.9116,
-      "auroc": 0.7534
+      "bad_rate": 0.7683,
+      "auroc": 0.7943
     },
     {
       "repo": "canonical/charmcraft",
       "num_steps": 928,
-      "bad_rate": 0.9784,
-      "auroc": 0.7529
+      "bad_rate": 0.9763,
+      "auroc": 0.7836
+    },
+    {
+      "repo": "karlicoss/promnesia",
+      "num_steps": 120,
+      "bad_rate": 0.9,
+      "auroc": 0.7824
+    },
+    {
+      "repo": "Textualize/textual",
+      "num_steps": 822,
+      "bad_rate": 0.9002,
+      "auroc": 0.7798
     },
     {
       "repo": "tomerfiliba/plumbum",
       "num_steps": 89,
-      "bad_rate": 0.6067,
-      "auroc": 0.7481
+      "bad_rate": 0.5618,
+      "auroc": 0.7785
     },
     {
-      "repo": "pypa/wheel",
-      "num_steps": 684,
-      "bad_rate": 0.7719,
-      "auroc": 0.7477
+      "repo": "cta-observatory/pyirf",
+      "num_steps": 188,
+      "bad_rate": 0.7021,
+      "auroc": 0.7769
     },
     {
-      "repo": "Knio/pynmea2",
-      "num_steps": 81,
-      "bad_rate": 0.4321,
-      "auroc": 0.746
-    },
-    {
-      "repo": "ASFHyP3/hyp3-sdk",
-      "num_steps": 143,
-      "bad_rate": 0.6783,
-      "auroc": 0.7453
-    },
-    {
-      "repo": "simonsobs/ocs",
-      "num_steps": 233,
-      "bad_rate": 0.8455,
-      "auroc": 0.7434
-    },
-    {
-      "repo": "jsfehler/flake8-multiline-containers",
-      "num_steps": 67,
-      "bad_rate": 0.8657,
-      "auroc": 0.7395
-    },
-    {
-      "repo": "cunybpl/isdparser",
-      "num_steps": 99,
-      "bad_rate": 0.8081,
-      "auroc": 0.7391
-    },
-    {
-      "repo": "pddg/uroboros",
-      "num_steps": 238,
-      "bad_rate": 0.7773,
-      "auroc": 0.7385
-    },
-    {
-      "repo": "oasis-open/cti-python-stix2",
-      "num_steps": 1148,
-      "bad_rate": 0.8606,
-      "auroc": 0.7382
-    },
-    {
-      "repo": "cdent/gabbi",
-      "num_steps": 363,
-      "bad_rate": 0.9311,
-      "auroc": 0.7334
-    },
-    {
-      "repo": "streamlink/streamlink",
-      "num_steps": 571,
-      "bad_rate": 0.8581,
-      "auroc": 0.7325
-    },
-    {
-      "repo": "Azure/msrest-for-python",
-      "num_steps": 423,
-      "bad_rate": 0.9149,
-      "auroc": 0.7314
-    },
-    {
-      "repo": "iamjackg/md2cf",
-      "num_steps": 140,
-      "bad_rate": 0.8214,
-      "auroc": 0.7306
-    },
-    {
-      "repo": "pydicom/pydicom",
-      "num_steps": 1542,
-      "bad_rate": 0.965,
-      "auroc": 0.7274
-    },
-    {
-      "repo": "akolar/ogn-lib",
-      "num_steps": 158,
-      "bad_rate": 0.8797,
-      "auroc": 0.7232
-    },
-    {
-      "repo": "tempoCollaboration/OQuPy",
-      "num_steps": 275,
-      "bad_rate": 0.8473,
-      "auroc": 0.7225
-    },
-    {
-      "repo": "docker/docker-py",
-      "num_steps": 344,
-      "bad_rate": 0.8023,
-      "auroc": 0.7224
-    },
-    {
-      "repo": "dapr/python-sdk",
-      "num_steps": 213,
-      "bad_rate": 0.784,
-      "auroc": 0.7182
-    },
-    {
-      "repo": "ftao/python-ifcfg",
-      "num_steps": 29,
-      "bad_rate": 0.2069,
-      "auroc": 0.7174
-    },
-    {
-      "repo": "graphql-python/graphene",
-      "num_steps": 312,
-      "bad_rate": 0.8558,
-      "auroc": 0.7145
-    },
-    {
-      "repo": "claudep/swiss-qr-bill",
-      "num_steps": 122,
-      "bad_rate": 0.9016,
-      "auroc": 0.7136
-    },
-    {
-      "repo": "joke2k/django-environ",
-      "num_steps": 408,
-      "bad_rate": 0.7377,
-      "auroc": 0.7112
-    },
-    {
-      "repo": "geopandas/geopandas",
-      "num_steps": 1051,
-      "bad_rate": 0.843,
-      "auroc": 0.7079
-    },
-    {
-      "repo": "TheFriendlyCoder/friendlypins",
-      "num_steps": 175,
-      "bad_rate": 0.8114,
-      "auroc": 0.705
-    },
-    {
-      "repo": "elastic/elasticsearch-py",
-      "num_steps": 135,
-      "bad_rate": 0.7259,
-      "auroc": 0.7013
-    },
-    {
-      "repo": "iterative/dvc",
-      "num_steps": 16770,
-      "bad_rate": 0.9905,
-      "auroc": 0.701
-    },
-    {
-      "repo": "ofek/hatch-vcs",
-      "num_steps": 110,
-      "bad_rate": 0.4455,
-      "auroc": 0.6984
-    },
-    {
-      "repo": "python/cherry-picker",
-      "num_steps": 154,
-      "bad_rate": 0.5584,
-      "auroc": 0.6961
-    },
-    {
-      "repo": "bids-standard/pybids",
-      "num_steps": 441,
-      "bad_rate": 0.8821,
-      "auroc": 0.695
-    },
-    {
-      "repo": "joke2k/faker",
-      "num_steps": 634,
-      "bad_rate": 0.8849,
-      "auroc": 0.6948
-    },
-    {
-      "repo": "scikit-hep/scikit-hep",
-      "num_steps": 91,
-      "bad_rate": 0.6923,
-      "auroc": 0.6874
-    },
-    {
-      "repo": "SethMMorton/natsort",
-      "num_steps": 236,
-      "bad_rate": 0.9364,
-      "auroc": 0.6852
+      "repo": "adafruit/Adafruit_CircuitPython_GPS",
+      "num_steps": 74,
+      "bad_rate": 0.7568,
+      "auroc": 0.7768
     },
     {
       "repo": "celery/billiard",
       "num_steps": 79,
-      "bad_rate": 0.6076,
-      "auroc": 0.6845
+      "bad_rate": 0.5443,
+      "auroc": 0.7749
     },
     {
-      "repo": "andialbrecht/sqlparse",
-      "num_steps": 709,
-      "bad_rate": 0.8561,
-      "auroc": 0.6841
+      "repo": "PEtab-dev/libpetab-python",
+      "num_steps": 390,
+      "bad_rate": 0.9615,
+      "auroc": 0.7702
     },
     {
-      "repo": "bloomberg/attrs-strict",
-      "num_steps": 112,
-      "bad_rate": 0.875,
-      "auroc": 0.6808
+      "repo": "auth0/auth0-python",
+      "num_steps": 498,
+      "bad_rate": 0.7871,
+      "auroc": 0.77
     },
     {
-      "repo": "jjhelmus/nmrglue",
-      "num_steps": 116,
-      "bad_rate": 0.6724,
-      "auroc": 0.6797
+      "repo": "pypa/cibuildwheel",
+      "num_steps": 202,
+      "bad_rate": 0.6931,
+      "auroc": 0.7695
     },
     {
-      "repo": "kiwicom/structlog-sentry",
-      "num_steps": 140,
-      "bad_rate": 0.7786,
-      "auroc": 0.6751
+      "repo": "asottile/dead",
+      "num_steps": 201,
+      "bad_rate": 0.9104,
+      "auroc": 0.7675
     },
     {
-      "repo": "celery/py-amqp",
-      "num_steps": 121,
-      "bad_rate": 0.8264,
-      "auroc": 0.674
-    },
-    {
-      "repo": "ReactiveX/RxPY",
+      "repo": "marcosschroh/dataclasses-avroschema",
       "num_steps": 351,
-      "bad_rate": 0.8519,
-      "auroc": 0.6728
+      "bad_rate": 0.9744,
+      "auroc": 0.7662
     },
     {
-      "repo": "adbar/simplemma",
-      "num_steps": 97,
-      "bad_rate": 0.7938,
-      "auroc": 0.6724
+      "repo": "pydantic/pydantic",
+      "num_steps": 10509,
+      "bad_rate": 0.9474,
+      "auroc": 0.7655
     },
     {
-      "repo": "NCAS-CMS/cfdm",
-      "num_steps": 225,
-      "bad_rate": 0.7378,
-      "auroc": 0.672
+      "repo": "TheFriendlyCoder/friendlypins",
+      "num_steps": 175,
+      "bad_rate": 0.7886,
+      "auroc": 0.764
     },
     {
-      "repo": "KyleJamesWalker/yamlsettings",
-      "num_steps": 79,
-      "bad_rate": 0.1772,
-      "auroc": 0.6681
+      "repo": "docker/docker-py",
+      "num_steps": 344,
+      "bad_rate": 0.7849,
+      "auroc": 0.76
     },
     {
-      "repo": "wireservice/csvkit",
-      "num_steps": 108,
-      "bad_rate": 0.8148,
-      "auroc": 0.6591
+      "repo": "jsfehler/flake8-multiline-containers",
+      "num_steps": 67,
+      "bad_rate": 0.8507,
+      "auroc": 0.7596
     },
     {
-      "repo": "testing-cabal/systemfixtures",
-      "num_steps": 152,
-      "bad_rate": 0.5395,
-      "auroc": 0.657
+      "repo": "ofek/hatch-vcs",
+      "num_steps": 110,
+      "bad_rate": 0.4,
+      "auroc": 0.759
     },
     {
-      "repo": "matthewwithanm/python-markdownify",
+      "repo": "pypa/wheel",
+      "num_steps": 684,
+      "bad_rate": 0.7573,
+      "auroc": 0.7569
+    },
+    {
+      "repo": "cunybpl/isdparser",
+      "num_steps": 99,
+      "bad_rate": 0.7879,
+      "auroc": 0.7564
+    },
+    {
+      "repo": "iamjackg/md2cf",
+      "num_steps": 140,
+      "bad_rate": 0.8071,
+      "auroc": 0.7561
+    },
+    {
+      "repo": "Azure/msrest-for-python",
+      "num_steps": 423,
+      "bad_rate": 0.9078,
+      "auroc": 0.7549
+    },
+    {
+      "repo": "mathandy/svgpathtools",
+      "num_steps": 147,
+      "bad_rate": 0.9048,
+      "auroc": 0.754
+    },
+    {
+      "repo": "mps-gmbh/hl7-parser",
+      "num_steps": 444,
+      "bad_rate": 0.8986,
+      "auroc": 0.7524
+    },
+    {
+      "repo": "pydicom/pydicom",
+      "num_steps": 1542,
+      "bad_rate": 0.9617,
+      "auroc": 0.7485
+    },
+    {
+      "repo": "simonsobs/ocs",
       "num_steps": 233,
-      "bad_rate": 0.927,
-      "auroc": 0.6551
+      "bad_rate": 0.8283,
+      "auroc": 0.7477
     },
     {
-      "repo": "sqlfluff/sqlfluff",
-      "num_steps": 1874,
-      "bad_rate": 0.976,
-      "auroc": 0.6531
+      "repo": "streamlink/streamlink",
+      "num_steps": 571,
+      "bad_rate": 0.8546,
+      "auroc": 0.7473
+    },
+    {
+      "repo": "ASFHyP3/hyp3-sdk",
+      "num_steps": 143,
+      "bad_rate": 0.6573,
+      "auroc": 0.7455
+    },
+    {
+      "repo": "oasis-open/cti-python-stix2",
+      "num_steps": 1148,
+      "bad_rate": 0.8458,
+      "auroc": 0.743
+    },
+    {
+      "repo": "tempoCollaboration/OQuPy",
+      "num_steps": 275,
+      "bad_rate": 0.8291,
+      "auroc": 0.7421
+    },
+    {
+      "repo": "scikit-hep/scikit-hep",
+      "num_steps": 91,
+      "bad_rate": 0.6703,
+      "auroc": 0.7358
+    },
+    {
+      "repo": "cdent/gabbi",
+      "num_steps": 363,
+      "bad_rate": 0.9229,
+      "auroc": 0.735
+    },
+    {
+      "repo": "ameily/cincoconfig",
+      "num_steps": 276,
+      "bad_rate": 0.942,
+      "auroc": 0.7349
+    },
+    {
+      "repo": "SethMMorton/natsort",
+      "num_steps": 236,
+      "bad_rate": 0.9322,
+      "auroc": 0.732
+    },
+    {
+      "repo": "claudep/swiss-qr-bill",
+      "num_steps": 122,
+      "bad_rate": 0.8934,
+      "auroc": 0.7301
+    },
+    {
+      "repo": "python-babel/flask-babel",
+      "num_steps": 69,
+      "bad_rate": 0.9275,
+      "auroc": 0.7266
+    },
+    {
+      "repo": "iterative/dvc",
+      "num_steps": 16770,
+      "bad_rate": 0.9897,
+      "auroc": 0.7216
+    },
+    {
+      "repo": "akolar/ogn-lib",
+      "num_steps": 158,
+      "bad_rate": 0.8734,
+      "auroc": 0.7212
+    },
+    {
+      "repo": "geopandas/geopandas",
+      "num_steps": 1051,
+      "bad_rate": 0.8335,
+      "auroc": 0.7212
+    },
+    {
+      "repo": "dapr/python-sdk",
+      "num_steps": 213,
+      "bad_rate": 0.7653,
+      "auroc": 0.7166
     },
     {
       "repo": "beetbox/beets",
       "num_steps": 247,
-      "bad_rate": 0.8583,
-      "auroc": 0.6474
+      "bad_rate": 0.8381,
+      "auroc": 0.7128
     },
     {
-      "repo": "adamchainz/time-machine",
-      "num_steps": 403,
-      "bad_rate": 0.8114,
-      "auroc": 0.6463
-    },
-    {
-      "repo": "datalad/datalad-next",
-      "num_steps": 315,
-      "bad_rate": 0.8825,
-      "auroc": 0.6449
-    },
-    {
-      "repo": "stummjr/flake8-scrapy",
-      "num_steps": 106,
-      "bad_rate": 0.6509,
-      "auroc": 0.6438
-    },
-    {
-      "repo": "ShawHahnLab/igseq",
-      "num_steps": 477,
-      "bad_rate": 0.9266,
-      "auroc": 0.6343
+      "repo": "graphql-python/graphene",
+      "num_steps": 312,
+      "bad_rate": 0.8333,
+      "auroc": 0.7076
     },
     {
       "repo": "INM-6/python-odmltables",
       "num_steps": 73,
-      "bad_rate": 0.9589,
-      "auroc": 0.6333
+      "bad_rate": 0.9315,
+      "auroc": 0.7074
     },
     {
-      "repo": "spdx/tools-python",
-      "num_steps": 940,
-      "bad_rate": 0.8915,
-      "auroc": 0.6325
+      "repo": "pddg/uroboros",
+      "num_steps": 238,
+      "bad_rate": 0.7563,
+      "auroc": 0.7073
+    },
+    {
+      "repo": "joke2k/faker",
+      "num_steps": 634,
+      "bad_rate": 0.8754,
+      "auroc": 0.7031
+    },
+    {
+      "repo": "NCAS-CMS/cfdm",
+      "num_steps": 225,
+      "bad_rate": 0.7244,
+      "auroc": 0.7016
+    },
+    {
+      "repo": "jjhelmus/nmrglue",
+      "num_steps": 116,
+      "bad_rate": 0.6466,
+      "auroc": 0.6985
+    },
+    {
+      "repo": "andialbrecht/sqlparse",
+      "num_steps": 709,
+      "bad_rate": 0.8505,
+      "auroc": 0.6968
+    },
+    {
+      "repo": "bids-standard/pybids",
+      "num_steps": 441,
+      "bad_rate": 0.873,
+      "auroc": 0.6964
+    },
+    {
+      "repo": "celery/py-amqp",
+      "num_steps": 121,
+      "bad_rate": 0.8099,
+      "auroc": 0.6959
+    },
+    {
+      "repo": "elastic/elasticsearch-py",
+      "num_steps": 135,
+      "bad_rate": 0.7037,
+      "auroc": 0.6943
+    },
+    {
+      "repo": "kiwicom/structlog-sentry",
+      "num_steps": 140,
+      "bad_rate": 0.7429,
+      "auroc": 0.6936
+    },
+    {
+      "repo": "MicroPyramid/forex-python",
+      "num_steps": 57,
+      "bad_rate": 0.5439,
+      "auroc": 0.6904
     },
     {
       "repo": "tobgu/pyrsistent",
       "num_steps": 100,
-      "bad_rate": 0.38,
-      "auroc": 0.6275
+      "bad_rate": 0.35,
+      "auroc": 0.6875
+    },
+    {
+      "repo": "testing-cabal/systemfixtures",
+      "num_steps": 152,
+      "bad_rate": 0.5132,
+      "auroc": 0.6825
+    },
+    {
+      "repo": "adbar/simplemma",
+      "num_steps": 97,
+      "bad_rate": 0.7732,
+      "auroc": 0.6818
+    },
+    {
+      "repo": "joke2k/django-environ",
+      "num_steps": 408,
+      "bad_rate": 0.674,
+      "auroc": 0.6818
+    },
+    {
+      "repo": "stummjr/flake8-scrapy",
+      "num_steps": 106,
+      "bad_rate": 0.6226,
+      "auroc": 0.6813
+    },
+    {
+      "repo": "bloomberg/attrs-strict",
+      "num_steps": 112,
+      "bad_rate": 0.8661,
+      "auroc": 0.6811
+    },
+    {
+      "repo": "click-contrib/sphinx-click",
+      "num_steps": 59,
+      "bad_rate": 0.1186,
+      "auroc": 0.6786
+    },
+    {
+      "repo": "wireservice/csvkit",
+      "num_steps": 108,
+      "bad_rate": 0.7963,
+      "auroc": 0.6747
+    },
+    {
+      "repo": "construct/construct",
+      "num_steps": 100,
+      "bad_rate": 0.22,
+      "auroc": 0.6737
+    },
+    {
+      "repo": "encode/typesystem",
+      "num_steps": 81,
+      "bad_rate": 0.8642,
+      "auroc": 0.6734
+    },
+    {
+      "repo": "ReactiveX/RxPY",
+      "num_steps": 351,
+      "bad_rate": 0.8348,
+      "auroc": 0.6726
+    },
+    {
+      "repo": "matthewwithanm/python-markdownify",
+      "num_steps": 233,
+      "bad_rate": 0.9227,
+      "auroc": 0.6663
+    },
+    {
+      "repo": "adamchainz/time-machine",
+      "num_steps": 403,
+      "bad_rate": 0.7965,
+      "auroc": 0.6633
+    },
+    {
+      "repo": "nipype/pydra",
+      "num_steps": 55,
+      "bad_rate": 0.3273,
+      "auroc": 0.6554
+    },
+    {
+      "repo": "sqlfluff/sqlfluff",
+      "num_steps": 1874,
+      "bad_rate": 0.9744,
+      "auroc": 0.6551
+    },
+    {
+      "repo": "datalad/datalad-next",
+      "num_steps": 315,
+      "bad_rate": 0.873,
+      "auroc": 0.6521
+    },
+    {
+      "repo": "aio-libs/aiosmtpd",
+      "num_steps": 163,
+      "bad_rate": 0.865,
+      "auroc": 0.6488
+    },
+    {
+      "repo": "python/cherry-picker",
+      "num_steps": 154,
+      "bad_rate": 0.5325,
+      "auroc": 0.6482
+    },
+    {
+      "repo": "tehmaze/ansi",
+      "num_steps": 52,
+      "bad_rate": 0.0192,
+      "auroc": 0.6471
     },
     {
       "repo": "rapidpro/rapidpro-python",
       "num_steps": 153,
-      "bad_rate": 0.5098,
-      "auroc": 0.626
+      "bad_rate": 0.4575,
+      "auroc": 0.6464
+    },
+    {
+      "repo": "magmax/python-inquirer",
+      "num_steps": 319,
+      "bad_rate": 0.5925,
+      "auroc": 0.6455
+    },
+    {
+      "repo": "ttu/ruuvitag-sensor",
+      "num_steps": 56,
+      "bad_rate": 0.8929,
+      "auroc": 0.6433
+    },
+    {
+      "repo": "stravalib/stravalib",
+      "num_steps": 184,
+      "bad_rate": 0.5652,
+      "auroc": 0.6428
+    },
+    {
+      "repo": "hgrecco/pint-pandas",
+      "num_steps": 212,
+      "bad_rate": 0.8774,
+      "auroc": 0.6423
+    },
+    {
+      "repo": "sendgrid/sendgrid-python",
+      "num_steps": 100,
+      "bad_rate": 0.92,
+      "auroc": 0.6393
+    },
+    {
+      "repo": "tianocore/edk2-pytool-extensions",
+      "num_steps": 78,
+      "bad_rate": 0.9487,
+      "auroc": 0.6385
+    },
+    {
+      "repo": "ShawHahnLab/igseq",
+      "num_steps": 477,
+      "bad_rate": 0.9182,
+      "auroc": 0.6348
+    },
+    {
+      "repo": "scitokens/scitokens",
+      "num_steps": 98,
+      "bad_rate": 0.6633,
+      "auroc": 0.6315
+    },
+    {
+      "repo": "asottile/yesqa",
+      "num_steps": 269,
+      "bad_rate": 0.974,
+      "auroc": 0.6262
+    },
+    {
+      "repo": "dlce-eva/python-nexus",
+      "num_steps": 146,
+      "bad_rate": 0.6301,
+      "auroc": 0.6245
     },
     {
       "repo": "python-visualization/folium",
       "num_steps": 342,
-      "bad_rate": 0.8509,
-      "auroc": 0.6242
+      "bad_rate": 0.8363,
+      "auroc": 0.6241
+    },
+    {
+      "repo": "spdx/tools-python",
+      "num_steps": 940,
+      "bad_rate": 0.8851,
+      "auroc": 0.6186
+    },
+    {
+      "repo": "planetlabs/planet-client-python",
+      "num_steps": 376,
+      "bad_rate": 0.8457,
+      "auroc": 0.6167
     },
     {
       "repo": "fatiando/pooch",
       "num_steps": 349,
-      "bad_rate": 0.8109,
-      "auroc": 0.6208
+      "bad_rate": 0.7994,
+      "auroc": 0.6141
+    },
+    {
+      "repo": "PlasmaPy/PlasmaPy",
+      "num_steps": 128,
+      "bad_rate": 0.8672,
+      "auroc": 0.6126
+    },
+    {
+      "repo": "ithaka/apiron",
+      "num_steps": 313,
+      "bad_rate": 0.6262,
+      "auroc": 0.6126
+    },
+    {
+      "repo": "ilevkivskyi/com2ann",
+      "num_steps": 300,
+      "bad_rate": 0.8467,
+      "auroc": 0.6108
+    },
+    {
+      "repo": "globocom/m3u8",
+      "num_steps": 605,
+      "bad_rate": 0.9719,
+      "auroc": 0.6093
     },
     {
       "repo": "tsroten/dragonmapper",
       "num_steps": 241,
       "bad_rate": 0.7303,
-      "auroc": 0.6137
-    },
-    {
-      "repo": "magmax/python-inquirer",
-      "num_steps": 319,
-      "bad_rate": 0.6113,
-      "auroc": 0.6135
+      "auroc": 0.6087
     },
     {
       "repo": "aio-libs/aioftp",
       "num_steps": 200,
-      "bad_rate": 0.985,
-      "auroc": 0.6125
-    },
-    {
-      "repo": "construct/construct",
-      "num_steps": 100,
-      "bad_rate": 0.27,
-      "auroc": 0.6121
-    },
-    {
-      "repo": "sendgrid/sendgrid-python",
-      "num_steps": 100,
-      "bad_rate": 0.93,
-      "auroc": 0.6106
-    },
-    {
-      "repo": "MicroPyramid/forex-python",
-      "num_steps": 57,
-      "bad_rate": 0.5965,
-      "auroc": 0.6081
-    },
-    {
-      "repo": "deardurham/ciprs-reader",
-      "num_steps": 154,
-      "bad_rate": 0.6039,
-      "auroc": 0.6043
-    },
-    {
-      "repo": "globocom/m3u8",
-      "num_steps": 605,
-      "bad_rate": 0.9736,
-      "auroc": 0.6032
-    },
-    {
-      "repo": "ithaka/apiron",
-      "num_steps": 313,
-      "bad_rate": 0.6454,
-      "auroc": 0.6018
-    },
-    {
-      "repo": "encode/typesystem",
-      "num_steps": 81,
-      "bad_rate": 0.8765,
-      "auroc": 0.5979
-    },
-    {
-      "repo": "scitokens/scitokens",
-      "num_steps": 98,
-      "bad_rate": 0.6939,
-      "auroc": 0.5978
-    },
-    {
-      "repo": "stravalib/stravalib",
-      "num_steps": 184,
-      "bad_rate": 0.587,
-      "auroc": 0.5968
-    },
-    {
-      "repo": "PlasmaPy/PlasmaPy",
-      "num_steps": 128,
-      "bad_rate": 0.875,
-      "auroc": 0.5938
-    },
-    {
-      "repo": "omry/omegaconf",
-      "num_steps": 212,
-      "bad_rate": 0.7736,
-      "auroc": 0.5938
-    },
-    {
-      "repo": "adamchainz/apig-wsgi",
-      "num_steps": 316,
-      "bad_rate": 0.7595,
-      "auroc": 0.5922
-    },
-    {
-      "repo": "ilevkivskyi/com2ann",
-      "num_steps": 300,
-      "bad_rate": 0.8733,
-      "auroc": 0.5914
-    },
-    {
-      "repo": "drvinceknight/nbchkr",
-      "num_steps": 200,
-      "bad_rate": 0.68,
-      "auroc": 0.5851
-    },
-    {
-      "repo": "nipype/pydra",
-      "num_steps": 55,
-      "bad_rate": 0.4,
-      "auroc": 0.5847
+      "bad_rate": 0.98,
+      "auroc": 0.6046
     },
     {
       "repo": "robmarkcole/HASS-data-detective",
       "num_steps": 106,
-      "bad_rate": 0.7264,
-      "auroc": 0.5833
-    },
-    {
-      "repo": "microsoft/electionguard-python",
-      "num_steps": 353,
-      "bad_rate": 0.8159,
-      "auroc": 0.5829
-    },
-    {
-      "repo": "ResearchObject/ro-crate-py",
-      "num_steps": 835,
-      "bad_rate": 0.9473,
-      "auroc": 0.5804
-    },
-    {
-      "repo": "zulip/zulip-terminal",
-      "num_steps": 221,
-      "bad_rate": 0.8054,
-      "auroc": 0.5749
-    },
-    {
-      "repo": "dlce-eva/python-nexus",
-      "num_steps": 146,
-      "bad_rate": 0.6507,
-      "auroc": 0.5721
-    },
-    {
-      "repo": "asottile/yesqa",
-      "num_steps": 269,
-      "bad_rate": 0.9777,
-      "auroc": 0.5719
-    },
-    {
-      "repo": "jonathanj/eliottree",
-      "num_steps": 102,
-      "bad_rate": 0.7255,
-      "auroc": 0.5717
+      "bad_rate": 0.6887,
+      "auroc": 0.6027
     },
     {
       "repo": "zopefoundation/Zope",
       "num_steps": 164,
-      "bad_rate": 0.9268,
-      "auroc": 0.5699
-    },
-    {
-      "repo": "ttu/ruuvitag-sensor",
-      "num_steps": 56,
-      "bad_rate": 0.9107,
-      "auroc": 0.5627
-    },
-    {
-      "repo": "tianocore/edk2-pytool-extensions",
-      "num_steps": 78,
-      "bad_rate": 0.9615,
-      "auroc": 0.5622
-    },
-    {
-      "repo": "pypa/setuptools_scm",
-      "num_steps": 230,
-      "bad_rate": 0.887,
-      "auroc": 0.5604
-    },
-    {
-      "repo": "3YOURMIND/django-migration-linter",
-      "num_steps": 292,
-      "bad_rate": 0.6747,
-      "auroc": 0.5594
+      "bad_rate": 0.9146,
+      "auroc": 0.6005
     },
     {
       "repo": "rigetti/pyquil",
       "num_steps": 119,
-      "bad_rate": 0.1765,
-      "auroc": 0.5578
+      "bad_rate": 0.1261,
+      "auroc": 0.6
     },
     {
-      "repo": "iris-hep/qastle",
-      "num_steps": 288,
-      "bad_rate": 0.7326,
-      "auroc": 0.5575
+      "repo": "deardurham/ciprs-reader",
+      "num_steps": 154,
+      "bad_rate": 0.5844,
+      "auroc": 0.5978
     },
     {
-      "repo": "hgrecco/pint-pandas",
-      "num_steps": 212,
-      "bad_rate": 0.8679,
-      "auroc": 0.5571
+      "repo": "microsoft/electionguard-python",
+      "num_steps": 353,
+      "bad_rate": 0.7989,
+      "auroc": 0.5943
     },
     {
-      "repo": "dirty-cat/dirty_cat",
-      "num_steps": 72,
-      "bad_rate": 0.7222,
-      "auroc": 0.5563
-    },
-    {
-      "repo": "marshmallow-code/apispec",
-      "num_steps": 1187,
-      "bad_rate": 0.9402,
-      "auroc": 0.5554
+      "repo": "adamchainz/apig-wsgi",
+      "num_steps": 316,
+      "bad_rate": 0.7437,
+      "auroc": 0.5925
     },
     {
       "repo": "Erotemic/ubelt",
       "num_steps": 83,
-      "bad_rate": 0.7711,
-      "auroc": 0.553
-    },
-    {
-      "repo": "planetlabs/planet-client-python",
-      "num_steps": 376,
-      "bad_rate": 0.8617,
-      "auroc": 0.5526
-    },
-    {
-      "repo": "eEcoLiDAR/laserchicken",
-      "num_steps": 119,
-      "bad_rate": 0.5042,
-      "auroc": 0.5472
-    },
-    {
-      "repo": "disqus/python-phabricator",
-      "num_steps": 112,
-      "bad_rate": 0.7946,
-      "auroc": 0.5464
-    },
-    {
-      "repo": "kytos/python-openflow",
-      "num_steps": 291,
-      "bad_rate": 0.8832,
-      "auroc": 0.5461
-    },
-    {
-      "repo": "nickstenning/honcho",
-      "num_steps": 345,
-      "bad_rate": 0.9507,
-      "auroc": 0.5454
-    },
-    {
-      "repo": "oasis-open/cti-taxii-client",
-      "num_steps": 265,
-      "bad_rate": 0.6491,
-      "auroc": 0.5452
-    },
-    {
-      "repo": "mapbox/mapbox-sdk-py",
-      "num_steps": 68,
-      "bad_rate": 0.1912,
-      "auroc": 0.5371
+      "bad_rate": 0.747,
+      "auroc": 0.5922
     },
     {
       "repo": "smok-serwis/coolamqp",
       "num_steps": 40,
-      "bad_rate": 0.925,
-      "auroc": 0.536
+      "bad_rate": 0.9,
+      "auroc": 0.5903
     },
     {
-      "repo": "zalando-stups/senza",
-      "num_steps": 479,
-      "bad_rate": 0.9603,
-      "auroc": 0.5317
-    },
-    {
-      "repo": "aio-libs/aiosmtpd",
-      "num_steps": 163,
-      "bad_rate": 0.8896,
-      "auroc": 0.5282
-    },
-    {
-      "repo": "spiral-project/ihatemoney",
-      "num_steps": 117,
-      "bad_rate": 0.8547,
-      "auroc": 0.5279
-    },
-    {
-      "repo": "Melevir/cognitive_complexity",
-      "num_steps": 297,
-      "bad_rate": 0.9192,
-      "auroc": 0.5203
-    },
-    {
-      "repo": "ppizarror/pygame-menu",
-      "num_steps": 224,
-      "bad_rate": 0.683,
-      "auroc": 0.5195
-    },
-    {
-      "repo": "cuthbertLab/music21",
-      "num_steps": 311,
-      "bad_rate": 0.7556,
-      "auroc": 0.5193
-    },
-    {
-      "repo": "maxfischer2781/asyncstdlib",
-      "num_steps": 136,
-      "bad_rate": 0.9118,
-      "auroc": 0.5171
-    },
-    {
-      "repo": "sscpac/statick",
-      "num_steps": 108,
-      "bad_rate": 0.8981,
-      "auroc": 0.5145
-    },
-    {
-      "repo": "datadriventests/ddt",
-      "num_steps": 69,
-      "bad_rate": 0.6957,
-      "auroc": 0.5089
-    },
-    {
-      "repo": "googleapis/python-api-core",
-      "num_steps": 85,
-      "bad_rate": 0.6824,
-      "auroc": 0.4994
-    },
-    {
-      "repo": "kodemore/kink",
-      "num_steps": 139,
-      "bad_rate": 0.6043,
-      "auroc": 0.4915
+      "repo": "omry/omegaconf",
+      "num_steps": 212,
+      "bad_rate": 0.7547,
+      "auroc": 0.5874
     },
     {
       "repo": "fair-workflows/nanopub",
       "num_steps": 75,
-      "bad_rate": 0.56,
-      "auroc": 0.4881
-    },
-    {
-      "repo": "sdispater/pendulum",
-      "num_steps": 201,
-      "bad_rate": 0.7264,
-      "auroc": 0.4693
-    },
-    {
-      "repo": "fairlearn/fairlearn",
-      "num_steps": 671,
-      "bad_rate": 0.924,
-      "auroc": 0.4612
-    },
-    {
-      "repo": "lightstep/lightstep-tracer-python",
-      "num_steps": 107,
-      "bad_rate": 0.7477,
-      "auroc": 0.46
-    },
-    {
-      "repo": "barrust/pyspellchecker",
-      "num_steps": 93,
-      "bad_rate": 0.8387,
-      "auroc": 0.456
-    },
-    {
-      "repo": "alephdata/followthemoney",
-      "num_steps": 117,
-      "bad_rate": 0.5641,
-      "auroc": 0.455
-    },
-    {
-      "repo": "openlawlibrary/pygls",
-      "num_steps": 72,
-      "bad_rate": 0.8194,
-      "auroc": 0.4505
-    },
-    {
-      "repo": "pydata/pydata-google-auth",
-      "num_steps": 145,
-      "bad_rate": 0.2552,
-      "auroc": 0.4388
-    },
-    {
-      "repo": "fnl/syntok",
-      "num_steps": 86,
-      "bad_rate": 0.4186,
-      "auroc": 0.4361
-    },
-    {
-      "repo": "mixkorshun/django-antispam",
-      "num_steps": 68,
-      "bad_rate": 0.7059,
-      "auroc": 0.4339
-    },
-    {
-      "repo": "Infinidat/munch",
-      "num_steps": 114,
-      "bad_rate": 0.5965,
-      "auroc": 0.4319
-    },
-    {
-      "repo": "stan-dev/pystan",
-      "num_steps": 66,
-      "bad_rate": 0.4848,
-      "auroc": 0.4315
+      "bad_rate": 0.5067,
+      "auroc": 0.5857
     },
     {
       "repo": "hynek/argon2-cffi",
       "num_steps": 77,
-      "bad_rate": 0.1818,
-      "auroc": 0.4297
+      "bad_rate": 0.1039,
+      "auroc": 0.5851
     },
     {
-      "repo": "tehmaze/ansi",
-      "num_steps": 52,
-      "bad_rate": 0.1346,
-      "auroc": 0.4286
-    },
-    {
-      "repo": "PyFilesystem/pyfilesystem2",
-      "num_steps": 138,
-      "bad_rate": 0.413,
-      "auroc": 0.4205
-    },
-    {
-      "repo": "cisagov/check-cve-2019-19781",
-      "num_steps": 40,
-      "bad_rate": 0.325,
-      "auroc": 0.4202
-    },
-    {
-      "repo": "python-control/python-control",
-      "num_steps": 62,
-      "bad_rate": 0.5968,
-      "auroc": 0.4162
-    },
-    {
-      "repo": "awdeorio/mailmerge",
-      "num_steps": 342,
-      "bad_rate": 0.8509,
-      "auroc": 0.4084
-    },
-    {
-      "repo": "john-kurkowski/tldextract",
-      "num_steps": 72,
-      "bad_rate": 0.5,
-      "auroc": 0.3916
+      "repo": "drvinceknight/nbchkr",
+      "num_steps": 200,
+      "bad_rate": 0.645,
+      "auroc": 0.5842
     },
     {
       "repo": "lucidsushi/gs_pip_install",
       "num_steps": 67,
-      "bad_rate": 0.2687,
-      "auroc": 0.3889
+      "bad_rate": 0.209,
+      "auroc": 0.5822
     },
     {
-      "repo": "d3dave/cough",
-      "num_steps": 69,
-      "bad_rate": 0.8986,
-      "auroc": 0.3848
+      "repo": "pydata/pydata-google-auth",
+      "num_steps": 145,
+      "bad_rate": 0.2276,
+      "auroc": 0.5808
     },
     {
-      "repo": "click-contrib/sphinx-click",
-      "num_steps": 59,
-      "bad_rate": 0.2203,
-      "auroc": 0.3846
+      "repo": "iris-hep/qastle",
+      "num_steps": 288,
+      "bad_rate": 0.7188,
+      "auroc": 0.5802
     },
     {
-      "repo": "mc706/changelog-cli",
-      "num_steps": 106,
-      "bad_rate": 0.283,
-      "auroc": 0.3846
+      "repo": "cisagov/check-cve-2019-19781",
+      "num_steps": 40,
+      "bad_rate": 0.2,
+      "auroc": 0.5801
     },
     {
-      "repo": "doccano/doccano",
-      "num_steps": 69,
-      "bad_rate": 0.4928,
-      "auroc": 0.3689
+      "repo": "ResearchObject/ro-crate-py",
+      "num_steps": 835,
+      "bad_rate": 0.9437,
+      "auroc": 0.5785
     },
     {
-      "repo": "crccheck/project_runpy",
-      "num_steps": 69,
-      "bad_rate": 0.7826,
-      "auroc": 0.3673
+      "repo": "zalando-stups/senza",
+      "num_steps": 479,
+      "bad_rate": 0.9541,
+      "auroc": 0.5785
     },
     {
-      "repo": "UC-Davis-molecular-computing/scadnano-python-package",
-      "num_steps": 102,
-      "bad_rate": 0.6078,
-      "auroc": 0.3655
+      "repo": "dirty-cat/dirty_cat",
+      "num_steps": 72,
+      "bad_rate": 0.6944,
+      "auroc": 0.5782
     },
     {
-      "repo": "getsentry/responses",
-      "num_steps": 956,
-      "bad_rate": 0.9215,
-      "auroc": 0.3612
+      "repo": "zulip/zulip-terminal",
+      "num_steps": 221,
+      "bad_rate": 0.7964,
+      "auroc": 0.5777
     },
     {
-      "repo": "canonical/operator",
-      "num_steps": 446,
-      "bad_rate": 0.9439,
-      "auroc": 0.3575
+      "repo": "oasis-open/cti-taxii-client",
+      "num_steps": 265,
+      "bad_rate": 0.6264,
+      "auroc": 0.5769
     },
     {
-      "repo": "astarte-platform/astarte-device-sdk-python",
-      "num_steps": 36,
-      "bad_rate": 0.4722,
-      "auroc": 0.3483
+      "repo": "marshmallow-code/apispec",
+      "num_steps": 1187,
+      "bad_rate": 0.9334,
+      "auroc": 0.5695
     },
     {
-      "repo": "Backblaze/b2-sdk-python",
-      "num_steps": 112,
-      "bad_rate": 0.1786,
-      "auroc": 0.3478
+      "repo": "maxfischer2781/asyncstdlib",
+      "num_steps": 136,
+      "bad_rate": 0.9044,
+      "auroc": 0.5625
     },
     {
-      "repo": "bugsnag/bugsnag-python",
-      "num_steps": 116,
-      "bad_rate": 0.7414,
-      "auroc": 0.3403
-    },
-    {
-      "repo": "palantir/python-language-server",
-      "num_steps": 548,
-      "bad_rate": 0.9361,
-      "auroc": 0.3355
+      "repo": "3YOURMIND/django-migration-linter",
+      "num_steps": 292,
+      "bad_rate": 0.6575,
+      "auroc": 0.5621
     },
     {
       "repo": "en0/dnry-config",
       "num_steps": 65,
-      "bad_rate": 0.2,
-      "auroc": 0.3314
+      "bad_rate": 0.1077,
+      "auroc": 0.5616
+    },
+    {
+      "repo": "nickstenning/honcho",
+      "num_steps": 345,
+      "bad_rate": 0.9478,
+      "auroc": 0.5533
+    },
+    {
+      "repo": "googleapis/python-api-core",
+      "num_steps": 85,
+      "bad_rate": 0.6588,
+      "auroc": 0.552
+    },
+    {
+      "repo": "kytos/python-openflow",
+      "num_steps": 291,
+      "bad_rate": 0.8729,
+      "auroc": 0.5462
+    },
+    {
+      "repo": "cuthbertLab/music21",
+      "num_steps": 311,
+      "bad_rate": 0.7363,
+      "auroc": 0.5428
+    },
+    {
+      "repo": "jonathanj/eliottree",
+      "num_steps": 102,
+      "bad_rate": 0.7157,
+      "auroc": 0.5425
+    },
+    {
+      "repo": "pypa/setuptools_scm",
+      "num_steps": 230,
+      "bad_rate": 0.8696,
+      "auroc": 0.5414
+    },
+    {
+      "repo": "disqus/python-phabricator",
+      "num_steps": 112,
+      "bad_rate": 0.7857,
+      "auroc": 0.5388
+    },
+    {
+      "repo": "spiral-project/ihatemoney",
+      "num_steps": 117,
+      "bad_rate": 0.8376,
+      "auroc": 0.5376
+    },
+    {
+      "repo": "Melevir/cognitive_complexity",
+      "num_steps": 297,
+      "bad_rate": 0.9125,
+      "auroc": 0.5361
+    },
+    {
+      "repo": "eEcoLiDAR/laserchicken",
+      "num_steps": 119,
+      "bad_rate": 0.4706,
+      "auroc": 0.5344
+    },
+    {
+      "repo": "PyFilesystem/pyfilesystem2",
+      "num_steps": 138,
+      "bad_rate": 0.3623,
+      "auroc": 0.5335
+    },
+    {
+      "repo": "KyleJamesWalker/yamlsettings",
+      "num_steps": 79,
+      "bad_rate": 0.1519,
+      "auroc": 0.5299
+    },
+    {
+      "repo": "mixkorshun/django-antispam",
+      "num_steps": 68,
+      "bad_rate": 0.6618,
+      "auroc": 0.5208
     },
     {
       "repo": "PyThaiNLP/pythainlp",
       "num_steps": 59,
-      "bad_rate": 0.2203,
-      "auroc": 0.3127
+      "bad_rate": 0.1186,
+      "auroc": 0.5192
     },
     {
-      "repo": "scikit-hep/vector",
-      "num_steps": 138,
-      "bad_rate": 0.3261,
-      "auroc": 0.2879
+      "repo": "lightstep/lightstep-tracer-python",
+      "num_steps": 107,
+      "bad_rate": 0.729,
+      "auroc": 0.5186
     },
     {
-      "repo": "package-url/packageurl-python",
-      "num_steps": 83,
-      "bad_rate": 0.1325,
-      "auroc": 0.2765
+      "repo": "fnl/syntok",
+      "num_steps": 86,
+      "bad_rate": 0.3721,
+      "auroc": 0.5145
     },
     {
-      "repo": "konradhalas/dacite",
-      "num_steps": 74,
-      "bad_rate": 0.2568,
-      "auroc": 0.2459
+      "repo": "python-control/python-control",
+      "num_steps": 62,
+      "bad_rate": 0.5645,
+      "auroc": 0.5111
     },
     {
-      "repo": "gibsramen/evident",
-      "num_steps": 115,
-      "bad_rate": 0.5652,
-      "auroc": 0.2395
+      "repo": "mc706/changelog-cli",
+      "num_steps": 106,
+      "bad_rate": 0.2358,
+      "auroc": 0.5099
     },
     {
-      "repo": "VirtusLab/git-machete",
-      "num_steps": 78,
-      "bad_rate": 0.1923,
-      "auroc": 0.2005
+      "repo": "ppizarror/pygame-menu",
+      "num_steps": 224,
+      "bad_rate": 0.7009,
+      "auroc": 0.5049
     },
     {
-      "repo": "marcelm/cutadapt",
-      "num_steps": 58,
-      "bad_rate": 0.569,
-      "auroc": 0.1988
+      "repo": "alephdata/followthemoney",
+      "num_steps": 117,
+      "bad_rate": 0.6068,
+      "auroc": 0.5003
     },
     {
-      "repo": "laterpay/laterpay-client-python",
+      "repo": "sdispater/pendulum",
+      "num_steps": 201,
+      "bad_rate": 0.7015,
+      "auroc": 0.4998
+    },
+    {
+      "repo": "stan-dev/pystan",
+      "num_steps": 66,
+      "bad_rate": 0.4394,
+      "auroc": 0.4935
+    },
+    {
+      "repo": "mapbox/mapbox-sdk-py",
+      "num_steps": 68,
+      "bad_rate": 0.1176,
+      "auroc": 0.4865
+    },
+    {
+      "repo": "fairlearn/fairlearn",
+      "num_steps": 671,
+      "bad_rate": 0.921,
+      "auroc": 0.4684
+    },
+    {
+      "repo": "barrust/pyspellchecker",
       "num_steps": 93,
-      "bad_rate": 0.6344,
-      "auroc": 0.1862
+      "bad_rate": 0.828,
+      "auroc": 0.4675
+    },
+    {
+      "repo": "sscpac/statick",
+      "num_steps": 108,
+      "bad_rate": 0.8889,
+      "auroc": 0.4661
+    },
+    {
+      "repo": "Infinidat/munch",
+      "num_steps": 114,
+      "bad_rate": 0.5702,
+      "auroc": 0.4659
+    },
+    {
+      "repo": "datadriventests/ddt",
+      "num_steps": 69,
+      "bad_rate": 0.6667,
+      "auroc": 0.4617
+    },
+    {
+      "repo": "bugsnag/bugsnag-python",
+      "num_steps": 116,
+      "bad_rate": 0.7241,
+      "auroc": 0.4609
+    },
+    {
+      "repo": "crccheck/project_runpy",
+      "num_steps": 69,
+      "bad_rate": 0.7536,
+      "auroc": 0.4525
+    },
+    {
+      "repo": "openlawlibrary/pygls",
+      "num_steps": 72,
+      "bad_rate": 0.8056,
+      "auroc": 0.4501
+    },
+    {
+      "repo": "kodemore/kink",
+      "num_steps": 139,
+      "bad_rate": 0.5827,
+      "auroc": 0.4433
     },
     {
       "repo": "aequitas/python-rflink",
       "num_steps": 49,
-      "bad_rate": 0.1837,
-      "auroc": 0.15
+      "bad_rate": 0.0612,
+      "auroc": 0.4348
     },
     {
-      "repo": "pappasam/toml-sort",
-      "num_steps": 53,
-      "bad_rate": 0.1132,
-      "auroc": 0.1099
+      "repo": "doccano/doccano",
+      "num_steps": 69,
+      "bad_rate": 0.4493,
+      "auroc": 0.4266
+    },
+    {
+      "repo": "canonical/operator",
+      "num_steps": 446,
+      "bad_rate": 0.9417,
+      "auroc": 0.4263
+    },
+    {
+      "repo": "awdeorio/mailmerge",
+      "num_steps": 342,
+      "bad_rate": 0.845,
+      "auroc": 0.4233
+    },
+    {
+      "repo": "john-kurkowski/tldextract",
+      "num_steps": 72,
+      "bad_rate": 0.4861,
+      "auroc": 0.4193
+    },
+    {
+      "repo": "astarte-platform/astarte-device-sdk-python",
+      "num_steps": 36,
+      "bad_rate": 0.3889,
+      "auroc": 0.401
+    },
+    {
+      "repo": "d3dave/cough",
+      "num_steps": 69,
+      "bad_rate": 0.8841,
+      "auroc": 0.375
+    },
+    {
+      "repo": "getsentry/responses",
+      "num_steps": 956,
+      "bad_rate": 0.9184,
+      "auroc": 0.3581
+    },
+    {
+      "repo": "UC-Davis-molecular-computing/scadnano-python-package",
+      "num_steps": 102,
+      "bad_rate": 0.5882,
+      "auroc": 0.356
+    },
+    {
+      "repo": "Backblaze/b2-sdk-python",
+      "num_steps": 112,
+      "bad_rate": 0.125,
+      "auroc": 0.3418
+    },
+    {
+      "repo": "palantir/python-language-server",
+      "num_steps": 548,
+      "bad_rate": 0.9343,
+      "auroc": 0.3318
+    },
+    {
+      "repo": "package-url/packageurl-python",
+      "num_steps": 83,
+      "bad_rate": 0.0602,
+      "auroc": 0.2949
+    },
+    {
+      "repo": "scikit-hep/vector",
+      "num_steps": 138,
+      "bad_rate": 0.2971,
+      "auroc": 0.2757
+    },
+    {
+      "repo": "VirtusLab/git-machete",
+      "num_steps": 78,
+      "bad_rate": 0.1282,
+      "auroc": 0.2684
+    },
+    {
+      "repo": "konradhalas/dacite",
+      "num_steps": 74,
+      "bad_rate": 0.1757,
+      "auroc": 0.2585
+    },
+    {
+      "repo": "gibsramen/evident",
+      "num_steps": 115,
+      "bad_rate": 0.5478,
+      "auroc": 0.2465
     },
     {
       "repo": "pyupio/changelogs",
       "num_steps": 57,
-      "bad_rate": 0.2105,
-      "auroc": 0.063
+      "bad_rate": 0.1053,
+      "auroc": 0.2157
+    },
+    {
+      "repo": "marcelm/cutadapt",
+      "num_steps": 58,
+      "bad_rate": 0.5345,
+      "auroc": 0.178
+    },
+    {
+      "repo": "laterpay/laterpay-client-python",
+      "num_steps": 93,
+      "bad_rate": 0.6237,
+      "auroc": 0.1722
     },
     {
       "repo": "mherrmann/gitignore_parser",
       "num_steps": 51,
-      "bad_rate": 0.2745,
-      "auroc": 0.0541
+      "bad_rate": 0.1569,
+      "auroc": 0.157
     }
   ],
   "per_fold_auroc": {
-    "fold_1 (26 repos)": 0.7132,
-    "fold_2 (62 repos)": 0.709,
-    "fold_3 (75 repos)": 0.7687,
-    "fold_4 (79 repos)": 0.7088,
-    "fold_5 (80 repos)": 0.6659,
-    "fold_6 (80 repos)": 0.7133,
-    "fold_7 (80 repos)": 0.6713,
-    "fold_8 (81 repos)": 0.6779,
-    "fold_9 (81 repos)": 0.7174,
-    "fold_10 (81 repos)": 0.6769
+    "fold_1 (26 repos)": 0.7558,
+    "fold_2 (62 repos)": 0.718,
+    "fold_3 (75 repos)": 0.7788,
+    "fold_4 (79 repos)": 0.7176,
+    "fold_5 (80 repos)": 0.6723,
+    "fold_6 (80 repos)": 0.7208,
+    "fold_7 (80 repos)": 0.6665,
+    "fold_8 (81 repos)": 0.684,
+    "fold_9 (81 repos)": 0.707,
+    "fold_10 (81 repos)": 0.6794
   }
 }

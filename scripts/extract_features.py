@@ -448,14 +448,9 @@ def extract_features_from_trajectories(
             if m_open:
                 current_open_file = m_open.group(1).replace("\\", "/").lstrip("./")
 
-            is_last_step = s_idx == total_steps - 1
-            if is_last_step and model_patch:
-                step_diff = model_patch
-                mod_snippets = _extract_code_from_diff(model_patch)
-            else:
-                step_diff, mod_snippets = _extract_step_python_edits(
-                    action, current_open_file=current_open_file
-                )
+            step_diff, mod_snippets = _extract_step_python_edits(
+                action, current_open_file=current_open_file
+            )
 
             diff_metrics = split_source_and_test_diff(step_diff)
             touched = set(diff_metrics.source_files) | set(diff_metrics.test_files) | set(mod_snippets.keys())
@@ -471,32 +466,33 @@ def extract_features_from_trajectories(
             if mod_snippets:
                 blast = graph.update_files(mod_snippets)
             else:
-                if "SyntaxError" in obs:
-                    blast = BlastRadiusResult(
-                        ast_parse_ok=0,
-                        syntax_error_count=1,
-                        call_graph_fan_in=graph.last_valid_fan_in,
-                        cyclomatic_delta=0,
-                        touched_symbols=(),
-                        impacted_files=(),
-                    )
-                else:
-                    # Query existing base_commit call graph for any referenced source files
-                    fan = 0
-                    for rel in touched:
-                        norm_rel = rel.replace("\\", "/").lstrip("./")
-                        summary = graph.files.get(norm_rel)
-                        if summary is not None:
-                            edges = graph.caller_edges_for({norm_rel}, set(summary.defined_symbols))
-                            fan += len({e["source"] for e in edges})
-                    blast = BlastRadiusResult(
-                        ast_parse_ok=1,
-                        syntax_error_count=0,
-                        call_graph_fan_in=fan,
-                        cyclomatic_delta=0,
-                        touched_symbols=(),
-                        impacted_files=(),
-                    )
+                # Query existing base_commit call graph for any referenced source files
+                fan = 0
+                for rel in touched:
+                    norm_rel = rel.replace("\\", "/").lstrip("./")
+                    summary = graph.files.get(norm_rel)
+                    if summary is not None:
+                        edges = graph.caller_edges_for({norm_rel}, set(summary.defined_symbols))
+                        fan += len({e["source"] for e in edges})
+                blast = BlastRadiusResult(
+                    ast_parse_ok=1,
+                    syntax_error_count=0,
+                    call_graph_fan_in=fan,
+                    cyclomatic_delta=0,
+                    touched_symbols=(),
+                    impacted_files=(),
+                )
+
+            # Strictly pre-commit progress & thrash features (computed BEFORE parsing step t obs)
+            prog_score = compute_progress_score(
+                localized_relevant_file=localized,
+                valid_repro_test_written=has_repro,
+                best_test_pass_improved=best_pass_rate > 0.0,
+            )
+            thrash_prev = compute_thrash_ratio(history_files, touched)
+
+            # Causal pre-commit token budget fraction (strictly steps 0..t-1; zero same-step obs leakage)
+            tokens_rem_frac = round(max(0.0, min(1.0, 1.0 - cum_tokens / MAX_TOKEN_BUDGET)), 4)
 
             post_exit, passed, failed, post_stderr, tests_ran = _parse_obs_telemetry(action, obs)
             total_tests = passed + failed
@@ -507,16 +503,7 @@ def extract_features_from_trajectories(
             if improved:
                 best_pass_rate = cur_pass_rate
 
-            prog_score = compute_progress_score(
-                localized_relevant_file=localized,
-                valid_repro_test_written=has_repro,
-                best_test_pass_improved=improved or best_pass_rate > 0.0,
-            )
-            thrash_prev = compute_thrash_ratio(history_files, touched)
-
-            # Causal prefix-only token budget fraction (ZERO future-length leakage!)
             cum_tokens += step_tok
-            tokens_rem_frac = max(0.0, 1.0 - cum_tokens / MAX_TOKEN_BUDGET)
             y_rem_tokens = max(0.0, total_tokens - cum_tokens)
 
             y_reg = 1 if (delta_failed > 0 or (prev_tests_ran == 1 and cur_pass_rate < prev_pass_rate)) else 0

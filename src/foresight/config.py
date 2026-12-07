@@ -30,8 +30,8 @@ class ModelConfig:
 class GatingConfig:
     """Pre-commit 3-way gate thresholds (single source of truth from v3.0 LORO calibration)."""
 
-    delta_veto: float = 0.05048
-    sigma_fork: float = 0.01154
+    delta_veto: float = 0.05621
+    sigma_fork: float = 0.01115
     max_fork_rate: float = 0.15
     max_forks_per_issue: int = 2
     c_fork: float = 2500.0  # Expected token cost per forked worktree probe
@@ -51,11 +51,11 @@ class BacktrackConfig:
 
 @dataclass(frozen=True)
 class BenchmarkConfig:
-    """Matched-token-budget 4-way benchmark settings."""
+    """Equal Token Cap (40k) 4-way benchmark settings."""
 
     token_budget: float = 40000.0
     max_steps: int = 30
-    target_issues: int = 50
+    target_issues: int = 50  # Smoke/CLI default; full v3.0 benchmark uses 1,500 issues
     max_worktrees: int = 2
     compute_env: str = "local_cpu"
 

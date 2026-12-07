@@ -22,7 +22,7 @@ interface LiveSandboxProps {
 
 type GatingPreset = "strict" | "calibrated" | "permissive";
 
-const FALLBACK_CALIBRATED = { delta_veto: 0.05048, sigma_fork: 0.01154 };
+const FALLBACK_CALIBRATED = { delta_veto: 0.05621, sigma_fork: 0.01115 };
 
 const GATING_PRESETS: Record<GatingPreset, { label: string; delta_veto: number; sigma_fork: number }> = {
   strict: { label: "Strict", delta_veto: 0.03, sigma_fork: 0.008 },

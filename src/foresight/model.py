@@ -1,7 +1,7 @@
 """Multi-Head Process Reward Model (PRM) Ensembles: CPU Tabular + 5-Model PyTorch.
 
 Both tiers share the exact same ``ForesightPrediction`` output interface and
-strictly enforce the zero-leakage Pre-Commit vs. Post-Execution contract.
+strictly enforce the leakage-checked, prefix-invariant Pre-Commit vs. Post-Execution contract.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def extract_feature_matrix(
     mode: ModelMode,
     include_embeddings: bool = False,
 ) -> tuple[np.ndarray, list[str]]:
-    """Build numeric feature matrix while strictly enforcing zero-leakage schema."""
+    """Build numeric feature matrix while strictly enforcing leakage-checked schema."""
     scalar_cols = list(PRE_COMMIT_SCALAR_COLS if mode == "pre" else POST_EXEC_SCALAR_COLS)
     emb_cols = list(PRE_COMMIT_EMB_COLS if mode == "pre" else POST_EXEC_EMB_COLS)
 
@@ -318,7 +318,7 @@ def export_tabular_ensemble_json(
 class NeuralPRMEnsemble:
     """Tier 2: 5-Model PyTorch Multi-Head PRM Ensemble with Auxiliary Dynamics head.
 
-    Full training runs on Colab Pro (L4/A100) via ``notebooks/train_colab.ipynb``;
+    Full training runs on Colab GPU (T4/L4/A100) via ``notebooks/train_colab.ipynb``;
     local CPU execution supports fast ``--smoke-test`` verification.
     """
 

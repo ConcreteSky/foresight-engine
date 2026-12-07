@@ -51,7 +51,7 @@ def compute_selective_risk_coverage(
     for k in range(1, n_points + 1):
         cov = k / float(n_points)
         m = max(1, int(round(cov * n)))
-        # Selective risk: fraction of bad steps missed among accepted predictions (score < 0.5)
+        # 0-1 classification error rate among lowest-sigma coverage fraction
         pred_bad = (r_sorted[:m] >= 0.5).astype(np.int32)
         error_rate = float(np.mean(pred_bad != y_sorted[:m]))
         curve.append(

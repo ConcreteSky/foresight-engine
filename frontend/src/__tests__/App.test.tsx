@@ -1070,14 +1070,14 @@ describe("Benchmarks Tab", () => {
     await waitFor(() => {
       expect(screen.getByText(expectedAuroc)).toBeInTheDocument();
     });
-    expect(expectedVetoPrecision).toBe("98.95%");
+    expect(expectedVetoPrecision).toBe("98.59%");
     expect(screen.getByText(expectedVetoPrecision)).toBeInTheDocument();
     expect(screen.getByText(expectedFalseVeto)).toBeInTheDocument();
     expect(screen.getAllByText(expectedForesightReg).length).toBeGreaterThan(0);
 
-    // Strongest-baseline comparison (3.07% Strong Heuristic alongside 6.80% Best-of-N)
+    // Strongest-baseline comparison (2.93% Strong Heuristic alongside 8.87% Best-of-N)
     expect(
-      screen.getByText("vs. 3.07% Strong Heuristic (strongest) · 6.80% Best-of-N")
+      screen.getByText("vs. 2.93% Strong Heuristic (strongest) · 8.87% Best-of-N")
     ).toBeInTheDocument();
     expect(
       screen.getByText(
