@@ -4,8 +4,14 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage{amsmath,amssymb,array,booktabs,enumitem,graphicx,natbib,algorithm,algpseudocode,tikz}
+\usepackage{amsmath,amssymb,array,booktabs,enumitem,graphicx,natbib,algorithm,algpseudocode,placeins,tikz}
 \usetikzlibrary{arrows.meta}
+\newif\iffullversion
+\ifdefined\buildfull
+  \fullversiontrue
+\else
+  \fullversionfalse
+\fi
 \setlist{itemsep=1pt,topsep=2pt,parsep=0pt}
 \setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
 \setlength{\floatsep}{6pt plus 2pt minus 2pt}
@@ -36,9 +42,12 @@
 \input{drafts/09-limitations}
 \input{drafts/10-conclusion}
 
+\FloatBarrier
+\iffullversion\else\clearpage\fi
 \bibliographystyle{plainnat}
 \bibliography{references}
 
+\FloatBarrier
 \clearpage
 \input{drafts/11-appendix}
 

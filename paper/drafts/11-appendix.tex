@@ -1,32 +1,36 @@
 \appendix
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
 
+\iffullversion\else
+\FloatBarrier
 \section{Additional Figures and Ablation Tables}
 \label{app:ablations}
 
 This appendix provides the scaling curve (Figure~\ref{fig:scaling}), calibration and per-fold LORO generalization plots (Figure~\ref{fig:calibration}), model-level ablations (Figure~\ref{fig:ablations}), 1-seed drop-one-group ablations (Table~\ref{tab:group-ablation}), step-local alternative targets (Table~\ref{tab:alt-targets}), and neural-versus-tabular comparison (Table~\ref{tab:neural-vs-tabular}) summarized in Sections~\ref{sec:results} and~\ref{sec:neural-vs-tabular}.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/fig2_scaling_curve.pdf}
-\caption{Data-scaling curve across 350, 750, and 1,500 issues (\texttt{seed = 42}, local CPU, post-fix clean dataset). (a) Cross-repository 10-fold LORO AUROC increases monotonically from 0.6697 to 0.7022, exceeding the 3-feature logistic baseline (0.6667) by $+0.0355$ while remaining 0.0178 below the 0.72 Gate~0A target. (b) Calibrated veto precision rises from 0.9724 to 0.9859 while uncalibrated ECE stays near 0.0061.}
+\caption{Data-scaling curve across 350, 750, and 1,500 issues (\texttt{seed = 42}, local CPU, post-fix clean dataset). (a) Cross-repository 10-fold LORO AUROC increases monotonically from 0.6697 to 0.7022, exceeding the 3-feature logistic baseline (0.6667) by $+0.0355$ while remaining 0.0178 below the pre-registered 0.72 AUROC target. (b) Calibrated veto precision rises from 0.9724 to 0.9859 while uncalibrated ECE stays near 0.0061.}
 \label{fig:scaling}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/fig3_risk_coverage.pdf}
 \caption{Calibration and cross-fold generalization of the post-fix clean 15-feature tabular ensemble (188,917 OOF steps, 725 repositories). (a) Selective risk decreases monotonically from 0.0542 at full coverage to 0.0100 at the lowest-uncertainty 10\% of steps. (b) Per-fold LORO AUROC ranges from 0.6665 (Fold~7) to 0.7788 (Fold~3), with Folds~1 (0.7558), 3 (0.7788), and 6 (0.7208) exceeding the 0.72 target.}
 \label{fig:calibration}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/fig5_model_ablations.pdf}
 \caption{Model-level LORO AUROC comparisons and drop-one-group ablations on 1,500 issues. (a) Post-fix clean 15-feature tabular HGB (0.7022) improves over 2- and 3-feature logistic baselines (0.6601--0.6667) and archived pre-fix Colab neural MLPs (0.6808--0.6815), while masking step and budget features reduces AUROC to 0.5735. (b) In clean 1-seed direct $y_{\mathrm{unverified\_failure}}$ HGB training, removing Progress \& Budget causes a $-0.1753$ AUROC drop whereas removing Diff Size \& Hygiene changes AUROC by $+0.0034$.}
 \label{fig:ablations}
 \end{figure}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Single-seed direct $y_{\mathrm{unverified\_failure}}$ drop-one-feature-group ablation (10-fold LORO, 188,917 post-fix clean steps, \texttt{artifacts/exp0a/ablations\_and\_targets.json}). The 5-seed \texttt{feature\_ablation.json} in \texttt{notebooks/train\_colab.ipynb} was not executed.}
 \label{tab:group-ablation}
@@ -44,9 +48,9 @@ Drop Diff Size \& Hygiene & 11 & 0.7410 & 0.9808 & $+0.0034$ \\
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{Step-local alternative targets under 10-fold LORO (188,917 post-fix clean steps, \texttt{artifacts/exp0a/ablations\_and\_targets.json}). For $y_{\mathrm{hygiene\_bad}}$ and $y_{\mathrm{combined\_step\_bad}}$, \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} are dropped as leaky inputs, leaving 13 features for Full HGB and 9 features for Content-Only Drop-4 HGB (vs.\ 15 and 11 features for $y_{\mathrm{reg}}$). Drop-2 HGB variants are reported in Section~\ref{sec:ablation-results}, and $y_{\mathrm{hygiene\_bad}}$ coincides identically with input feature \texttt{ast\_parse\_ok == 0}.}
+\caption{Step-local alternative targets under 10-fold LORO (188,917 post-fix clean steps, \texttt{artifacts/exp0a/ablations\_and\_targets.json}). For $y_{\mathrm{hygiene\_bad}}$ and $y_{\mathrm{combined\_step\_bad}}$, \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} are dropped as leaky inputs, leaving 13 features for Full HGB and 9 features for Content-Only Drop-4 HGB (vs.\ 15 and 11 features for $y_{\mathrm{reg}}$). Drop-2 HGB variants are reported in Section~\ref{sec:ablation-results}, $y_{\mathrm{hygiene\_bad}}$ coincides identically with input feature \texttt{ast\_parse\_ok == 0}, and R@P90 denotes recall at 90\% precision.}
 \label{tab:alt-targets}
 \small
 \begin{tabular}{llccc}
@@ -73,7 +77,7 @@ $y_{\mathrm{step\_pass\_delta}}$ & All models & \multicolumn{3}{c}{not reproduci
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Neural versus tabular 5-member ensemble comparison on 10-fold LORO cross-validation (1,500 issues, 188,917 steps, 725 repositories). Colab T4 runs are archived pre-fix snapshots without local repository mirrors or \texttt{--use-ruff} and are not reproducible from this repository alone.}
 \label{tab:neural-vs-tabular}
@@ -95,19 +99,23 @@ Tabular HGB (15 scalars, clean) & Post-fix Local CPU (AST caches) & \textbf{0.70
 }
 \end{table}
 
+\FloatBarrier
+\clearpage
+\fi
 \section{Feature Definitions}
 \label{app:features}
 
 Table~\ref{tab:features} documents all 15 pre-commit scalar features, 4 post-execution-only scalar features, and 3 text embedding columns defined in \texttt{src/\allowbreak foresight/\allowbreak schema.py} and computed in \texttt{src/\allowbreak foresight/\allowbreak features.py}, \texttt{src/\allowbreak foresight/\allowbreak ast\_graph.py}, and \texttt{scripts/\allowbreak extract\_features.py}. % F027--F046
 Metadata columns (\texttt{instance\_id}, \texttt{repo}, \texttt{base\_commit}, \texttt{rollout\_id}, \texttt{step\_idx}, \texttt{total\_steps}, \texttt{resolved}, \texttt{action\_summary}, \texttt{diff\_excerpt}, \texttt{files\_touched}, \texttt{step\_tokens}, \texttt{prev\_stderr\_text}, \texttt{post\_stderr\_text}) and target columns (\texttt{TARGET\_COLS}) are never passed as model inputs. % F034, F035
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Complete feature specification for $M_{\mathrm{pre}}$ (15 scalars) and $M_{\mathrm{post}}$ (19 scalars = 15 pre-commit + 4 post-execution-only), plus optional embeddings.} % F027--F046
 \label{tab:features}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llp{7.8cm}}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{0.94}
+\begin{tabular}{ll>{\raggedright\arraybackslash}p{9.2cm}}
 \toprule
 Feature Name & Group & Exact Definition \\
 \midrule
@@ -140,19 +148,21 @@ Colab \texttt{bge-small} cosines (3) & Colab Ablation & \texttt{issue\_diff\_bge
 \end{tabular}
 \end{table}
 
+\FloatBarrier
+\clearpage
 \section{Hyperparameters and Configuration}
 \label{app:hyperparams}
 
 Table~\ref{tab:hyperparams} lists all model, gating, backtracking, and benchmark parameters from \texttt{src/\allowbreak foresight/\allowbreak config.py}, \texttt{src/\allowbreak foresight/\allowbreak model.py}, \texttt{artifacts/\allowbreak exp0a/\allowbreak neural\_\allowbreak ensemble.json}, and \texttt{notebooks/\allowbreak train\_colab.ipynb}. % F047--F062
 For the neural MLP, we explicitly record all three divergent parameter sets across \texttt{config.py}, the exported JSON summary, and the notebook code. % F053
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Hyperparameters and system configuration across Tabular HGB, Neural MLP, Gating, Backtracking, and Replay.} % F047--F062
 \label{tab:hyperparams}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llp{7.0cm}}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{ll>{\raggedright\arraybackslash}p{7.2cm}}
 \toprule
 Component & Parameter & Value \\
 \midrule
@@ -176,14 +186,16 @@ Budgets \& Isolation & \texttt{BenchmarkConfig} & \texttt{token\_budget = 40,000
 \end{tabular}
 \end{table}
 
+\FloatBarrier
+\clearpage
 \section{Per-Fold LORO Results, Version History, and Pre-Fix vs.\ Post-Fix Audit}
 \label{app:versions}
 
 Table~\ref{tab:loro-folds} reports repository counts, step counts, base failure rates, and validation AUROCs across all 10 post-fix clean LORO folds.
-Table~\ref{tab:version-history} documents the empirical progression across repository versions, including the pre-overhaul v1.1 artifact (\texttt{checkpoints/error\_analysis.json}), the v1.1 350-issue benchmark (\texttt{checkpoints/exp0b\_benchmark.json}), the pre-fix v3.0 release, and the post-fix clean v3.1 regeneration.
+Table~\ref{tab:version-history} documents the empirical progression across repository versions, including local legacy v1.1 snapshots (\texttt{checkpoints/error\_analysis.json} and \texttt{checkpoints/exp0b\_benchmark.json}, which are gitignored and not in the public repository), the pre-fix v3.0 release, and the post-fix clean v3.1 regeneration.
 Table~\ref{tab:pre-vs-post-fix} provides a side-by-side comparison of pre-fix (v3.0) and post-fix clean (v3.1) metrics after resolving same-step leaks L1--L4 in \texttt{scripts/extract\_features.py}.
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Per-fold 10-fold LORO breakdown for the post-fix clean local 15-feature tabular ensemble (725 repositories, 188,917 total steps; unweighted fold-mean AUROC 0.7100).}
 \label{tab:loro-folds}
@@ -208,7 +220,7 @@ Pooled & 725 & --- & 188,917 & 178,736 & 0.9461 & 0.7022 \\
 \end{tabular}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Repository version history from initial release (v1.0) through leakage overhaul (v2.0), 5$\times$ production scale (v3.0), and post-fix clean regeneration (v3.1).}
 \label{tab:version-history}
@@ -220,7 +232,7 @@ Pooled & 725 & --- & 188,917 & 178,736 & 0.9461 & 0.7022 \\
 Version & Commit & Issues & Trajs & Steps & Repos & LORO AUROC & FTS Clean (\%) & Notes \\
 \midrule
 v1.0 & \texttt{4b61633} & 120 & 684 & 15,357 & 94 & 0.6853 & 5.83 & Initial scaffolding; pre-leakage-fix. \\
-v1.1 & \texttt{3cd8601} & 350 & 2,027 & 43,943 & 250 & 0.7378 & 12.86 & Preserved in \texttt{checkpoints/\allowbreak error\_analysis.json} and \texttt{checkpoints/\allowbreak exp0b\_benchmark.json}. \\
+v1.1 & \texttt{3cd8601} & 350 & 2,027 & 43,943 & 250 & 0.7378 & 12.86 & Local legacy snapshots in \texttt{checkpoints/\allowbreak error\_analysis.json} and \texttt{checkpoints/\allowbreak exp0b\_benchmark.json} (gitignored; not in public repository). \\
 v2.0 & \texttt{92ba7f5} & 350 & 2,027 & 43,943 & 250 & 0.6939 & 14.00 & Prefix-invariant budgets; non-circular $y_{\mathrm{hygiene}}$; real-token replay (22,777.1 mean tok). \\
 v3.0 & \texttt{5db624a} & 1,500 & 8,570 & 188,917 & 725 & 0.6970 & 10.33 & 5$\times$ scale; scaling curve; paired bootstrap CIs (pre-L1--L4 fix). \\
 v3.1 & post-fix & 1,500 & 8,570 & 188,917 & 725 & 0.7022 & 10.13 & L1--L4 same-step leaks fixed; clean parquet and all downstream artifacts regenerated. \\
@@ -229,7 +241,7 @@ v3.1 & post-fix & 1,500 & 8,570 & 188,917 & 725 & 0.7022 & 10.13 & L1--L4 same-s
 }
 \end{table}
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
 \caption{Side-by-side comparison of Pre-Fix (v3.0) and Post-Fix Clean (v3.1) metrics across LORO modeling, calibration, 4-way replay ($N = 1{,}500$, 40k cap), and paired bootstrap deltas ($B = 2{,}000$, \texttt{seed = 42}).}
 \label{tab:pre-vs-post-fix}
@@ -264,11 +276,13 @@ Paired Deltas & Foresight $-$ Strong Heuristic (Clean) & $+2.80$ pp ($p < 0.0005
 \par\vspace{2pt}\raggedright\scriptsize Note: In the earlier fixed-label simulation (\texttt{paper/evidence/leak\_impact.py}) that triggered the L1--L4 fix, pre-fix target columns were held fixed, yielding clean $M_{\mathrm{pre}}$ AUROC 0.7089, Depth-1 PRM clean pass 10.93\%, and Foresight Tree Search clean pass 9.67\% ($p = 0.007$). Re-executing \texttt{scripts/extract\_features.py} end-to-end also updated $y_{\mathrm{reg}}$ ($970 \to 1{,}577$) and $y_{\mathrm{unverified\_failure}}$ ($179{,}523 \to 178{,}736$), producing the post-fix clean (v3.1) column above.
 \end{table}
 
+\FloatBarrier
+\clearpage
 \section{Reproduction Commands}
 \label{app:repro}
 
 The following commands reproduce the post-fix clean data pipeline (1,500 issues, 9,000 max trajectories, 6 rollouts per issue, 120,000 scan limit), training and scaling curve, ablations and alternative targets, 40,000-token offline replay, $B = 2{,}000$ paired bootstrap CIs (\texttt{seed = 42}), error analysis, web artifact export (15 issues), and test suites (76 Python tests passed, including 19 leakage tests in \texttt{tests/test\_zero\_leakage.py}; 23 frontend Vitest tests passed) from the repository root (Python 3.12.10 in \texttt{.venv}).
-Because \texttt{data/repo\_mirrors/} and \texttt{data/ast\_cache/} are excluded from git (\texttt{.gitignore}), a fresh clone must pass \texttt{--clone-missing} during feature extraction to populate bare repository mirrors and reproduce the 0.7022 mirrored AUROC rather than the $\approx 0.6941$ pre-fix unmirrored baseline.
+Because \texttt{data/} (including \texttt{data/repo\_mirrors/} and \texttt{data/ast\_cache/}) and \texttt{checkpoints/} are local generated directories excluded from git (\texttt{.gitignore}), a fresh clone must run Steps~1--3 and pass \texttt{--clone-missing} during feature extraction to populate bare repository mirrors and reproduce the 0.7022 mirrored AUROC rather than the $\approx 0.6941$ pre-fix unmirrored baseline.
 Additionally, running \texttt{scripts/analyze\_errors.py --out-md docs/ERROR\_ANALYSIS.md} overwrites the entire Markdown file with Sections~1--5, removing any manually appended sections.
 
 \begin{verbatim}
@@ -297,7 +311,7 @@ python scripts/run_ablations_and_targets.py \
   --features data/step_features.parquet \
   --out artifacts/exp0a/ablations_and_targets.json --seed 42
 
-# 5. Run 4-way 40k-cap offline replay benchmark (Exp 0B)
+# 5. Run 4-way 40k-cap offline replay benchmark
 python scripts/run_exp0b_benchmark.py \
   --features data/step_features.parquet --token-budget 40000.0 \
   --out artifacts/exp0b_benchmark.json

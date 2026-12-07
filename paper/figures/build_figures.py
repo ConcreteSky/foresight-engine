@@ -142,7 +142,7 @@ def build_fig2(preview_dir: Path | None = None) -> Path:
         color=DARK_GRAY,
         linestyle="--",
         linewidth=1.0,
-        label=f"Gate 0A target ({target_auroc:.2f})",
+        label=f"Pre-reg. target ({target_auroc:.2f})",
         zorder=2,
     )
     ax1.axhline(
@@ -170,13 +170,20 @@ def build_fig2(preview_dir: Path | None = None) -> Path:
 
     ax1.set_xticks(issues)
     ax1.set_xticklabels([f"{n:,}" for n in issues])
-    ax1.set_xlim(230, 1630)
-    ax1.set_ylim(0.648, 0.732)
+    ax1.set_xlim(160, 1650)
+    ax1.set_ylim(0.625, 0.732)
     ax1.set_xlabel("Issues ($N$)")
     ax1.set_ylabel("Cross-Repo LORO AUROC")
     ax1.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
     ax1.grid(True, axis="y", linestyle="-", linewidth=0.5, color=GRID_GRAY)
-    ax1.legend(loc="lower right", frameon=False, handlelength=1.8)
+    ax1.legend(
+        loc="lower right",
+        frameon=True,
+        facecolor=WHITE,
+        framealpha=1.0,
+        edgecolor="none",
+        handlelength=1.8,
+    )
     add_panel_label(ax1, "(a)", x=-0.18, y=1.03)
 
     # Panel (b): Veto precision (left y-axis) and ECE (right y-axis)
@@ -195,14 +202,14 @@ def build_fig2(preview_dir: Path | None = None) -> Path:
     )
     ax2.set_xticks(issues)
     ax2.set_xticklabels([f"{n:,}" for n in issues])
-    ax2.set_xlim(230, 1630)
+    ax2.set_xlim(160, 1650)
     ax2.set_ylim(0.964, 0.996)
     ax2.set_xlabel("Issues ($N$)")
     ax2.set_ylabel("Veto Precision", color=BLACK)
     ax2.yaxis.set_major_formatter(FormatStrFormatter("%.3f"))
     ax2.grid(True, axis="y", linestyle="-", linewidth=0.5, color=GRID_GRAY)
 
-    vp_offsets = [(0, 8), (-4, 7), (-4, 7)]
+    vp_offsets = [(0, 9), (-4, 7), (-4, 7)]
     vp_ha = ["center", "right", "right"]
     for x, y, (dx, dy), ha in zip(issues, veto_precs, vp_offsets, vp_ha):
         ax2.annotate(
@@ -349,7 +356,7 @@ def build_fig3(preview_dir: Path | None = None) -> Path:
         color=BLACK,
         linestyle=":",
         linewidth=1.1,
-        label=f"Gate 0A target ({target_auroc:.2f})",
+        label=f"Pre-reg. target ({target_auroc:.2f})",
         zorder=3,
     )
 
@@ -386,7 +393,7 @@ def build_fig4(preview_dir: Path | None = None) -> Path:
     panels = [
         ("(a)", "Clean Pass Rate (%)", "clean_pass_rate", "clean_pass_ci95", 100.0, (4.5, 13.5), "%.2f%%"),
         ("(b)", "Regression Rate (%)", "regression_rate", "regression_ci95", 100.0, (1.0, 11.4), "%.2f%%"),
-        ("(c)", "Mean Tokens Used (k)", "mean_tokens", "mean_tokens_ci95", 0.001, (7.5, 42.5), None),
+        ("(c)", "Mean Tokens Used (k)", "mean_tokens", "mean_tokens_ci95", 0.001, (2.5, 43.5), None),
     ]
 
     for idx, (ax, (plabel, xlabel, key, ci_key, scale, xlim, fmt)) in enumerate(zip(axes, panels)):
@@ -426,6 +433,7 @@ def build_fig4(preview_dir: Path | None = None) -> Path:
             )
 
         if key == "mean_tokens":
+            ax.set_xticks([10, 20, 30, 40])
             ax.axvline(40.0, color=DARK_GRAY, linestyle=":", linewidth=1.0, zorder=2)
             ax.text(
                 39.3,

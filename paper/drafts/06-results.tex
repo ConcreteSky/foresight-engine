@@ -5,18 +5,109 @@
 \label{sec:scaling-results}
 \label{sec:calibration-results}
 
-Across the 1,500-issue, 725-repository, 188,917-step post-fix clean dataset, the 5-member tabular HGB ensemble achieves 0.7022 LORO AUROC (exact $0.702221$) and 0.9738 PR-AUC (exact $0.973802$) with $1 - \hat{p}_{\mathrm{pass}} + 0.5\,\hat{p}_{\mathrm{reg}}$ against $y_{\mathrm{unverified\_failure}}$, falling 0.0178 below the 0.72 Gate~0A target; $1 - \hat{p}_{\mathrm{pass}}$ alone reaches 0.7092 AUROC (exact $0.709179$) and 0.9766 PR-AUC ($0.976645$). Enabling auxiliary dynamics heads produces the identical 0.7022 AUROC ($\Delta = 0.0000$). Figure~\ref{fig:scaling} (Appendix~\ref{app:ablations}) shows monotonic scaling across 350, 750, and 1,500 issues (\texttt{seed = 42}): AUROC rises from 0.6697 to 0.6836 to 0.7022, veto precision improves from 0.9724 to 0.9813 to 0.9859, and uncalibrated ECE stays at 0.0060, 0.0061, and 0.0061.
+Across the 1,500-issue, 725-repository, 188,917-step post-fix clean dataset, the 5-member tabular HGB ensemble achieves 0.7022 LORO AUROC and 0.9738 PR-AUC with $1 - \hat{p}_{\mathrm{pass}} + 0.5\,\hat{p}_{\mathrm{reg}}$ against $y_{\mathrm{unverified\_failure}}$, falling 0.0178 below the pre-registered 0.72 AUROC target; $1 - \hat{p}_{\mathrm{pass}}$ alone reaches 0.7092 AUROC and 0.9766 PR-AUC. Enabling auxiliary dynamics heads produces the identical 0.7022 AUROC ($\Delta = 0.0000$). Figure~\ref{fig:scaling}\iffullversion\else~(Appendix~\ref{app:ablations})\fi{} shows monotonic scaling across 350, 750, and 1,500 issues (\texttt{seed = 42}): AUROC rises from 0.6697 to 0.6836 to 0.7022, veto precision improves from 0.9724 to 0.9813 to 0.9859, and uncalibrated ECE stays near 0.0061 (0.0060, 0.0061, 0.0061).
 
-Figure~\ref{fig:calibration} (Appendix~\ref{app:ablations}) shows uncertainty ordering and fold variation: selective risk drops monotonically from 0.0542 at 100\% coverage ($\max\hat{\sigma}_{\mathrm{pre}} = 0.22858$) to 0.0386 at 50\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00445$) and 0.0100 at 10\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00156$), while per-fold LORO AUROCs range from 0.6665 (Fold~7) to 0.7788 (Fold~3; Folds~1, 3, and 6 exceed 0.72 at 0.7558, 0.7788, 0.7208; unweighted fold mean 0.7100, pop.\ std 0.0346, sample std 0.0365; Appendix~\ref{app:versions}). On $1 - \hat{p}_{\mathrm{pass}}$, uncalibrated OOF ECE is 0.0061 (Brier 0.0496); in-sample diagnostic Platt scaling yields ECE 0.0031 (Brier 0.0499) and is not used by the deployed gate. At $\delta_{\mathrm{veto}} = 0.05621$ and $\sigma_{\mathrm{fork}} = 0.01115$, the gate attains 0.9859 veto precision (vs.\ 0.9461 base failure rate), 0.0217 false-veto rate, 0.0866 veto recall, and 0.1498 fork rate.
+Figure~\ref{fig:calibration}\iffullversion\else~(Appendix~\ref{app:ablations})\fi{} shows uncertainty ordering and fold variation: selective risk drops monotonically from 0.0542 at 100\% coverage ($\max\hat{\sigma}_{\mathrm{pre}} = 0.22858$) to 0.0386 at 50\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00445$) and 0.0100 at 10\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00156$), while per-fold LORO AUROCs range from 0.6665 (Fold~7) to 0.7788 (Fold~3; Folds~1, 3, and 6 exceed 0.72 at 0.7558, 0.7788, 0.7208; unweighted fold mean 0.7100, pop.\ std 0.0346, sample std 0.0365; Appendix~\ref{app:versions}). On $1 - \hat{p}_{\mathrm{pass}}$, uncalibrated OOF ECE is 0.0061 (Brier 0.0496); in-sample diagnostic Platt scaling yields ECE 0.0031 (Brier 0.0499) and is not used by the deployed gate. At $\delta_{\mathrm{veto}} = 0.05621$ and $\sigma_{\mathrm{fork}} = 0.01115$, the gate attains 0.9859 veto precision (vs.\ 0.9461 base failure rate), 0.0217 false-veto rate, 0.0866 veto recall, and 0.1498 fork rate.
+
+\iffullversion
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_scaling_curve.pdf}
+\caption{Data-scaling curve across 350, 750, and 1,500 issues (\texttt{seed = 42}, local CPU, post-fix clean dataset). (a) Cross-repository 10-fold LORO AUROC increases monotonically from 0.6697 to 0.7022, exceeding the 3-feature logistic baseline (0.6667) by $+0.0355$ while remaining 0.0178 below the pre-registered 0.72 AUROC target. (b) Calibrated veto precision rises from 0.9724 to 0.9859 while uncalibrated ECE stays near 0.0061.}
+\label{fig:scaling}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_risk_coverage.pdf}
+\caption{Calibration and cross-fold generalization of the post-fix clean 15-feature tabular ensemble (188,917 OOF steps, 725 repositories). (a) Selective risk decreases monotonically from 0.0542 at full coverage to 0.0100 at the lowest-uncertainty 10\% of steps. (b) Per-fold LORO AUROC ranges from 0.6665 (Fold~7) to 0.7788 (Fold~3), with Folds~1 (0.7558), 3 (0.7788), and 6 (0.7208) exceeding the 0.72 target.}
+\label{fig:calibration}
+\end{figure}
+\fi
 
 \subsection{Baselines, Feature-Group Ablations, and Step-Local Targets}
 \label{sec:ablation-results}
 
-Figure~\ref{fig:ablations}a (Appendix~\ref{app:ablations}) compares 1,500-issue 10-fold LORO baselines: 2-feature LogReg models reach 0.6566 (\texttt{step\_frac}, \texttt{tokens\_rem\_frac}; PR-AUC 0.9693), 0.6601 (\texttt{step\_frac}, \texttt{diff\_lines\_total}; PR-AUC 0.9698), and 0.6639 (\texttt{step\_frac}, \texttt{source\_diff\_lines}; PR-AUC 0.9706); adding \texttt{test\_diff\_ratio} reaches 0.6667 (PR-AUC 0.9709), leaving a $+0.0355$ margin for the 15-feature ensemble (0.7022). Masking \texttt{step\_frac = 0} and \texttt{tokens\_rem\_frac = 0} at inference drops deployed AUROC by $-0.1288$ to 0.5735 (PR-AUC 0.9580, $1 - \hat{p}_{\mathrm{pass}}$ AUROC 0.5795, veto precision 0.9854). Archived pre-fix Colab neural and \texttt{bge-small} runs (0.6808--0.6815 vs.\ 0.6941--0.6990) appear in Section~\ref{sec:neural-vs-tabular}.
+Table~\ref{tab:model-summary} and Figure~\ref{fig:ablations}a\iffullversion\else~(Appendix~\ref{app:ablations})\fi{} compare 1,500-issue 10-fold LORO models and baselines: 2-feature LogReg models reach 0.6566 (\texttt{step\_frac}, \texttt{tokens\_rem\_frac}; PR-AUC 0.9693), 0.6601 (\texttt{step\_frac}, \texttt{diff\_lines\_total}; PR-AUC 0.9698), and 0.6639 (\texttt{step\_frac}, \texttt{source\_diff\_lines}; PR-AUC 0.9706); adding \texttt{test\_diff\_ratio} reaches 0.6667 (PR-AUC 0.9709), leaving a $+0.0355$ margin for the 15-feature ensemble (0.7022). Masking \texttt{step\_frac = 0} and \texttt{tokens\_rem\_frac = 0} at inference drops deployed AUROC by $-0.1288$ to 0.5735 (PR-AUC 0.9580, $1 - \hat{p}_{\mathrm{pass}}$ AUROC 0.5795, veto precision 0.9854). Archived pre-fix Colab neural and \texttt{bge-small} runs (0.6808--0.6815 vs.\ 0.6941--0.6990) appear in Section~\ref{sec:neural-vs-tabular}.
 
-Table~\ref{tab:group-ablation} and Figure~\ref{fig:ablations}b (Appendix~\ref{app:ablations}) report the 1-seed direct $y_{\mathrm{unverified\_failure}}$ drop-one-group ablations (\texttt{artifacts/exp0a/ablations\_and\_targets.json}; 5-seed \texttt{feature\_ablation.json} was not run). Direct full-15 training reaches 0.7375 AUROC (PR-AUC 0.9804)---$+0.0353$ above the deployed ensemble because it uses \texttt{max\_iter = 150}, \texttt{min\_samples\_leaf = 20} (vs.\ \texttt{80}, \texttt{15}) and includes \texttt{ast\_parse\_ok == 0} in the target. Dropping Progress \& Budget drops AUROC by $-0.1753$ to 0.5622 (PR-AUC 0.9622), whereas dropping Static Analysis \& AST drops $-0.0213$ (0.7162, PR-AUC 0.9762), Prior Execution Telemetry changes $-0.0003$ (0.7372, PR-AUC 0.9804), and Diff Size \& Hygiene changes $+0.0034$ (0.7410, PR-AUC 0.9808). Within the 262 mixed-outcome issues, the 1-seed model attains mean AUROC 0.7168 and median 0.7178 (IQR $[0.6251, 0.8075]$), exceeding 0.50 on 243/262 (92.75\%) and 0.70 on 145/262 (55.34\%).
+\begin{table}[t]
+\centering
+\caption{Summary of 10-fold LORO step-level discrimination across representative models (1,500 issues, 188,917 steps, 725 repositories). Archived Colab runs are pre-fix snapshots not reproducible from this repository alone.}
+\label{tab:model-summary}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llcc}
+\toprule
+Model & Status / Dataset & LORO AUROC & PR-AUC \\
+\midrule
+3-feature LogReg & Post-fix clean (local CPU) & 0.6667 & 0.9709 \\
+Content-only masked model & Post-fix clean (deployed, masked) & 0.5735 & 0.9580 \\
+Archived Colab neural MLP (with aux) & Archived, pre-fix (Colab T4) & 0.6815 & not measured \\
+Local tabular HGB ensemble & Post-fix clean (deployed, local CPU) & 0.7022 & 0.9738 \\
+Tabular + 3 \texttt{bge-small} scalars & Archived, pre-fix (Colab T4) & 0.6990 & not measured \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-Table~\ref{tab:alt-targets} (Appendix~\ref{app:ablations}) evaluates step-local targets without episode inheritance. On $y_{\mathrm{reg}}$ (1,577 positives, 0.83\%), Full HGB (15 cols) reaches 0.9496 AUROC (PR-AUC 0.3016, R@P90 0.00\%) and Content-Only Drop-4 HGB (11 cols) retains 0.8643 (PR-AUC 0.1429) vs.\ 0.7471 (3-feat LogReg, PR-AUC 0.0171) and 0.6233 (Step+Budget LogReg, PR-AUC 0.0120). Dropping only the 2 budget columns yields 0.9404 ($y_{\mathrm{reg}}$, PR-AUC 0.2520), 0.9678 ($y_{\mathrm{hygiene\_bad}}$, PR-AUC 0.7869, R@P90 20.83\%), and 0.9595 ($y_{\mathrm{combined\_step\_bad}}$, PR-AUC 0.7712, R@P90 18.96\%). On $y_{\mathrm{hygiene\_bad}}$ (26,489, 14.02\%) and $y_{\mathrm{combined\_step\_bad}}$ (28,057, 14.85\%, 94.41\% hygiene), dropping leaky \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} gives 0.9706 and 0.9624 AUROC for Full HGB (13 cols; PR-AUC 0.8118, 0.7942; R@P90 30.14\%, 28.10\%) and 0.9612 and 0.9485 for Content-Only Drop-4 HGB (9 cols; PR-AUC 0.7387, 0.7222; R@P90 10.91\%, 9.94\%), vs.\ 0.8107/0.7916 (3-feat LogReg) and 0.6679/0.6695 (Step+Budget LogReg). Note $y_{\mathrm{hygiene\_bad}}$ coincides identically with \texttt{ast\_parse\_ok == 0} (trivially 1.0000 if unmasked), and $y_{\mathrm{step\_pass\_delta}}$ (pre-fix docs: 3,587 steps, 271 repos, 1,201 positives) is not reproducible from this repository.
+Table~\ref{tab:group-ablation} and Figure~\ref{fig:ablations}b\iffullversion\else~(Appendix~\ref{app:ablations})\fi{} report the 1-seed direct $y_{\mathrm{unverified\_failure}}$ drop-one-group ablations (\texttt{artifacts/exp0a/ablations\_and\_targets.json}; 5-seed \texttt{feature\_ablation.json} was not run). Direct full-15 training reaches 0.7375 AUROC (PR-AUC 0.9804)---$+0.0353$ above the deployed ensemble because it uses \texttt{max\_iter = 150}, \texttt{min\_samples\_leaf = 20} (vs.\ \texttt{80}, \texttt{15}) and includes \texttt{ast\_parse\_ok == 0} in the target. Dropping Progress \& Budget drops AUROC by $-0.1753$ to 0.5622 (PR-AUC 0.9622), whereas dropping Static Analysis \& AST drops $-0.0213$ (0.7162, PR-AUC 0.9762), Prior Execution Telemetry changes $-0.0003$ (0.7372, PR-AUC 0.9804), and Diff Size \& Hygiene changes $+0.0034$ (0.7410, PR-AUC 0.9808). Within the 262 mixed-outcome issues, the 1-seed model attains mean AUROC 0.7168 and median 0.7178 (IQR $[0.6251, 0.8075]$), exceeding 0.50 on 243/262 (92.75\%) and 0.70 on 145/262 (55.34\%).
+
+Table~\ref{tab:alt-targets}\iffullversion\else~(Appendix~\ref{app:ablations})\fi{} evaluates step-local targets without episode inheritance. On $y_{\mathrm{reg}}$ (1,577 positives, 0.83\%), Full HGB (15 cols) reaches 0.9496 AUROC (PR-AUC 0.3016, recall at 90\% precision [R@P90] 0.00\%) and Content-Only Drop-4 HGB (11 cols) retains 0.8643 (PR-AUC 0.1429) vs.\ 0.7471 (3-feat LogReg, PR-AUC 0.0171) and 0.6233 (Step+Budget LogReg, PR-AUC 0.0120). Dropping only the 2 budget columns yields 0.9404 ($y_{\mathrm{reg}}$, PR-AUC 0.2520), 0.9678 ($y_{\mathrm{hygiene\_bad}}$, PR-AUC 0.7869, R@P90 20.83\%), and 0.9595 ($y_{\mathrm{combined\_step\_bad}}$, PR-AUC 0.7712, R@P90 18.96\%). On $y_{\mathrm{hygiene\_bad}}$ (26,489, 14.02\%) and $y_{\mathrm{combined\_step\_bad}}$ (28,057, 14.85\%, 94.41\% hygiene), dropping leaky \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} gives 0.9706 and 0.9624 AUROC for Full HGB (13 cols; PR-AUC 0.8118, 0.7942; R@P90 30.14\%, 28.10\%) and 0.9612 and 0.9485 for Content-Only Drop-4 HGB (9 cols; PR-AUC 0.7387, 0.7222; R@P90 10.91\%, 9.94\%), vs.\ 0.8107/0.7916 (3-feat LogReg) and 0.6679/0.6695 (Step+Budget LogReg). Note $y_{\mathrm{hygiene\_bad}}$ coincides identically with \texttt{ast\_parse\_ok == 0} (trivially 1.0000 if unmasked), and $y_{\mathrm{step\_pass\_delta}}$ (pre-fix docs: 3,587 steps, 271 repos, 1,201 positives) is not reproducible from this repository.
+
+\iffullversion
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_model_ablations.pdf}
+\caption{Model-level LORO AUROC comparisons and drop-one-group ablations on 1,500 issues. (a) Post-fix clean 15-feature tabular HGB (0.7022) improves over 2- and 3-feature logistic baselines (0.6601--0.6667) and archived pre-fix Colab neural MLPs (0.6808--0.6815), while masking step and budget features reduces AUROC to 0.5735. (b) In clean 1-seed direct $y_{\mathrm{unverified\_failure}}$ HGB training, removing Progress \& Budget causes a $-0.1753$ AUROC drop whereas removing Diff Size \& Hygiene changes AUROC by $+0.0034$.}
+\label{fig:ablations}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Single-seed direct $y_{\mathrm{unverified\_failure}}$ drop-one-feature-group ablation (10-fold LORO, 188,917 post-fix clean steps, \texttt{artifacts/exp0a/ablations\_and\_targets.json}). The 5-seed \texttt{feature\_ablation.json} in \texttt{notebooks/train\_colab.ipynb} was not executed.}
+\label{tab:group-ablation}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Feature Set & Columns & LORO AUROC & PR-AUC & $\Delta$ vs.\ Full 15 \\
+\midrule
+Full 15 features & 15 & 0.7375 & 0.9804 & --- \\
+Drop Progress \& Budget & 11 & 0.5622 & 0.9622 & $-0.1753$ \\
+Drop Static Analysis \& AST & 11 & 0.7162 & 0.9762 & $-0.0213$ \\
+Drop Prior Execution Telemetry & 12 & 0.7372 & 0.9804 & $-0.0003$ \\
+Drop Diff Size \& Hygiene & 11 & 0.7410 & 0.9808 & $+0.0034$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Step-local alternative targets under 10-fold LORO (188,917 post-fix clean steps, \texttt{artifacts/exp0a/ablations\_and\_targets.json}). For $y_{\mathrm{hygiene\_bad}}$ and $y_{\mathrm{combined\_step\_bad}}$, \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} are dropped as leaky inputs, leaving 13 features for Full HGB and 9 features for Content-Only Drop-4 HGB (vs.\ 15 and 11 features for $y_{\mathrm{reg}}$). Drop-2 HGB variants are reported in Section~\ref{sec:ablation-results}, and $y_{\mathrm{hygiene\_bad}}$ coincides identically with input feature \texttt{ast\_parse\_ok == 0}.}
+\label{tab:alt-targets}
+\small
+\begin{tabular}{llccc}
+\toprule
+Target (Positives / Rate) & Model (Columns) & AUROC & PR-AUC & R@P90 \\
+\midrule
+$y_{\mathrm{reg}}$ & Full HGB (15) & 0.9496 & 0.3016 & 0.00\% \\
+(1,577 / 0.83\%) & Content-Only Drop-4 HGB (11) & 0.8643 & 0.1429 & 0.00\% \\
+ & 3-Feature LogReg (3) & 0.7471 & 0.0171 & 0.00\% \\
+ & Step+Budget LogReg (2) & 0.6233 & 0.0120 & 0.00\% \\
+\midrule
+$y_{\mathrm{hygiene\_bad}}$ & Full HGB (13) & 0.9706 & 0.8118 & 30.14\% \\
+(26,489 / 14.02\%) & Content-Only Drop-4 HGB (9) & 0.9612 & 0.7387 & 10.91\% \\
+ & 3-Feature LogReg (3) & 0.8107 & 0.3869 & 0.09\% \\
+ & Step+Budget LogReg (2) & 0.6679 & 0.2315 & 0.00\% \\
+\midrule
+$y_{\mathrm{combined\_step\_bad}}$ & Full HGB (13) & 0.9624 & 0.7942 & 28.10\% \\
+(28,057 / 14.85\%) & Content-Only Drop-4 HGB (9) & 0.9485 & 0.7222 & 9.94\% \\
+ & 3-Feature LogReg (3) & 0.7916 & 0.3808 & 0.09\% \\
+ & Step+Budget LogReg (2) & 0.6695 & 0.2437 & 0.00\% \\
+\midrule
+$y_{\mathrm{step\_pass\_delta}}$ & All models & \multicolumn{3}{c}{not reproducible from this repository} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\fi
 
 \subsection{Offline Multi-Rollout Replay Benchmark}
 \label{sec:replay-results}
