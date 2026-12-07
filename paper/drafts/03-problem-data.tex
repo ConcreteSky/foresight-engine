@@ -1,0 +1,56 @@
+\section{Problem Setting and Data}
+\label{sec:data}
+
+At step $t$ of an issue-solving trajectory, a coding agent proposes action $a_t$ (file edit or shell command) before executing repository tests. Foresight Engine decides whether to commit $a_t$, veto and re-propose before execution, fork into an isolated branch under high uncertainty, or restore an earlier checkpoint after execution feedback.
+
+\subsection{Dataset Collection and Normalization}
+\label{sec:dataset}
+
+All offline experiments stream trajectories from \texttt{nebius/\allowbreak SWE-agent-\allowbreak trajectories} (\texttt{split="train"}) via \texttt{scripts/\allowbreak download\_\allowbreak trajectories.py}. Raising the script defaults (350 issues, 2,000 trajectories, 6 rollouts/issue, 25,000-row scan) to production v3.0 caps (1,500 issues, 9,000 max trajectories, 6 rollouts/issue, 120,000-row scan) yields 1,500 issues, 8,570 trajectories across 725 Python repositories, and 244,011 raw DuckDB turns (\texttt{data/foresight.duckdb}; 1--391 steps/trajectory, mean 28.47). Truncating 1,688 trajectories longer than 40 steps via \texttt{steps[:40]} produces 188,917 step records in \texttt{data/step\_features.parquet} (Table~\ref{tab:dataset}).
+
+Across the 8,570 trajectories, 828 resolve the issue (9.66\%; exact $828/8{,}570 = 0.096616$). At the issue level, 268 of 1,500 issues have $\ge 1$ resolved rollout (33 all-resolved, 235 mixed). Feature extraction finds 59,638 edit steps (\texttt{source\_diff\_lines + test\_diff\_lines > 0}). Local bare mirrors (\texttt{data/repo\_mirrors/}) cover 47 repositories and cached base-commit AST graphs (\texttt{data/ast\_cache/}) cover 50 of 725 repositories (574/1,500 issues, 38.27\%; 73,054/188,917 steps, 38.67\%), yielding non-zero \texttt{call\_graph\_fan\_in} on 6,406/59,638 edit steps (10.74\%) and 11,653/188,917 total steps (6.17\%, including 5,247 non-edit steps). Test parsing fires on 11,254 steps (\texttt{prev\_tests\_ran == 1}, 5.96\%), and 26,489 steps (14.02\%) fail AST parsing (\texttt{ast\_parse\_ok == 0}, identical to \texttt{ruff\_new\_errors > 0}, with 0 lint-only hits).
+
+\subsection{Step-Level Targets and Label Inheritance}
+\label{sec:labels}
+
+Each step carries four targets defined without pre-commit inputs, plus the composite target $y_{\mathrm{unverified\_failure}}$ which incorporates \texttt{ast\_parse\_ok == 0}:
+\begin{itemize}
+    \item \textbf{Episode pass ($y_{\mathrm{pass}}$):} $1$ iff the parent trajectory resolves the issue; 11,362 steps (6.01\%) have $y_{\mathrm{pass}} = 1$ versus 177,555 (93.99\%) unresolved, as resolved trajectories are shorter.
+    \item \textbf{Immediate test regression ($y_{\mathrm{reg}}$):} $1$ if \texttt{delta\_tests\_failed > 0}, or \texttt{prev\_tests\_ran == 1} with lower test pass rate than step $t-1$; 1,577 steps (0.83\%) are regressions.
+    \item \textbf{Non-circular patch hygiene ($y_{\mathrm{hygiene}}$):} In $[0, 1]$. With a gold patch, $0.65\,\mathrm{Jaccard}(F_{\mathrm{src}}, F_{\mathrm{gold}}) + 0.35\,b$ where $b = 1.0$ if diff-line ratio $r \le 1.5$ else $\max(0, 1 - 0.2(r - 1.5))$; without a gold patch, $\mathrm{clamp}(0.05, 1.0, (0.85 \text{ if resolved else } 0.25) - (0.25 \text{ if had\_reg else } 0) - \min(0.25, 0.25 \cdot \text{final\_thrash}))$.
+    \item \textbf{Remaining tokens ($y_{\mathrm{rem\_tokens}}$):} $\max(0.0, C_{\mathrm{total}} - C_t)$ over the normalized $\le 40$-step trajectory.
+    \item \textbf{Composite unverified failure ($y_{\mathrm{unverified\_failure}}$):} $1$ whenever \texttt{not resolved}, $y_{\mathrm{reg}} = 1$, or \texttt{ast\_parse\_ok == 0}; 178,736 of 188,917 steps (94.61\%) carry label $1$, leaving 10,181 clean-passing steps.
+\end{itemize}
+
+Because $y_{\mathrm{unverified\_failure}}$ inherits \texttt{not resolved}, it agrees with $1 - y_{\mathrm{pass}}$ on 187,736/188,917 steps (99.37\%), and 150,679 steps (79.76\% of all steps; 84.30\% of positive failures) have $y_{\mathrm{reg}} = 0$ and \texttt{ast\_parse\_ok == 1} and are labeled bad solely by episode outcome. Ground-truth human step-level label noise was not measured. Across the 1,500 issues, 262 are mixed-outcome under $y_{\mathrm{unverified\_failure}}$ (27 of the 33 all-resolved issues have at least one step with \texttt{ast\_parse\_ok == 0} or $y_{\mathrm{reg}} = 1$). We also evaluate four step-local targets without episode inheritance (Section~\ref{sec:ablation-results}): $y_{\mathrm{reg}}$, $y_{\mathrm{hygiene\_bad}} = \mathbb{I}[\texttt{ast\_parse\_ok}=0 \lor \texttt{ruff\_new\_errors}>0]$ (26,489 positives, 14.02\%, 0 lint-only hits), $y_{\mathrm{combined\_step\_bad}} = \mathbb{I}[y_{\mathrm{reg}}=1 \lor y_{\mathrm{hygiene\_bad}}=1]$ (28,057 positives, 14.85\%), and $y_{\mathrm{step\_pass\_delta}}$ (reported in pre-fix docs on 3,587 test-changing steps across 271 repos vs.\ 4,534 steps across 330 repos in the clean table; its label formula is absent from checked-in scripts and not reproducible from this repository).
+
+\subsection{Repo-Disjoint 10-Fold LORO Split}
+\label{sec:loro-split}
+
+\texttt{build\_loro\_folds} (\texttt{src/foresight/schema.py}) sorts the 725 repositories by step count and assigns them via greedy balanced bin-packing into 10 repository-disjoint folds (\texttt{max\_folds = 10}), enforced by \texttt{assert\_zero\_repo\_overlap} ($\mathcal{R}_{\mathrm{train}} \cap \mathcal{R}_{\mathrm{val}} = \emptyset$). Validation folds span 26 (Fold~1) to 81 repositories (Folds~8--10), with 18,880--18,906 validation steps (170,011--170,037 training steps) and post-fix failure rates of 0.9211--0.9687 (Appendix~\ref{app:versions}).
+
+\begin{table}[t]
+\centering
+\caption{Production \texttt{nebius/SWE-agent-trajectories} dataset and post-fix clean extracted step table (\texttt{data/step\_features.parquet}).}
+\label{tab:dataset}
+\small
+\begin{tabular}{lr}
+\toprule
+Quantity & Value \\
+\midrule
+Issues (total / $\ge 1$ resolved rollout / mixed rollout) & 1,500 / 268 / 235 \\
+Trajectories (total / resolved / $> 40$ raw steps truncated) & 8,570 / 828 (9.66\%) / 1,688 \\
+Repositories (total / AST cached / bare mirrors on disk) & 725 / 50 / 47 \\
+Raw DuckDB turns (min / mean / max per trajectory) & 244,011 (1 / 28.47 / 391) \\
+Extracted step records ($\le 40$ steps per trajectory) & 188,917 \\
+Parsed edit steps (\texttt{source\_diff\_lines + test\_diff\_lines > 0}) & 59,638 \\
+Steps with non-zero \texttt{call\_graph\_fan\_in} (all / edit steps) & 11,653 (6.17\%) / 6,406 (10.74\%) \\
+Steps with \texttt{prev\_tests\_ran == 1} & 11,254 (5.96\%) \\
+Steps with \texttt{ast\_parse\_ok == 0} (identical to \texttt{ruff\_new\_errors > 0}) & 26,489 (14.02\%) \\
+Step label $y_{\mathrm{pass}} == 1$ / $y_{\mathrm{reg}} == 1$ & 11,362 (6.01\%) / 1,577 (0.83\%) \\
+Base step failure rate ($y_{\mathrm{unverified\_failure}} == 1$) & 178,736 (94.61\%) \\
+Steps labeled bad solely via episode outcome & 150,679 (79.76\%) \\
+LORO folds (repos per fold / val steps per fold) & 10 (26--81 / 18,880--18,906) \\
+\bottomrule
+\end{tabular}
+\end{table}

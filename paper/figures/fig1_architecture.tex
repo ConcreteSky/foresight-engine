@@ -1,0 +1,110 @@
+% Source: src/foresight/tree_search.py, src/foresight/schema.py, src/foresight/worktree.py
+% Monochrome TikZ architecture diagram for Foresight Engine.
+% Requires preamble: \usepackage{tikz} and \usetikzlibrary{arrows.meta}
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    box/.style={
+        rectangle,
+        draw=black,
+        fill=white,
+        line width=0.7pt,
+        minimum height=1.05cm,
+        align=center,
+        inner sep=5pt
+    },
+    gatebox/.style={
+        rectangle,
+        draw=black,
+        fill=white,
+        line width=0.9pt,
+        minimum height=1.10cm,
+        align=center,
+        inner sep=5pt
+    },
+    smallbox/.style={
+        rectangle,
+        draw=black,
+        fill=white,
+        line width=0.7pt,
+        minimum height=0.82cm,
+        align=center,
+        inner sep=4pt
+    },
+    arrow/.style={
+        ->,
+        draw=black,
+        line width=0.75pt
+    },
+    dashedarrow/.style={
+        ->,
+        draw=black,
+        dashed,
+        line width=0.75pt
+    },
+    lbl/.style={
+        font=\scriptsize,
+        align=center,
+        fill=white,
+        inner sep=2pt
+    }
+]
+
+% Main horizontal pipeline (y = 0)
+\node[box, text width=2.2cm] (state) at (0, 0)
+    {\textbf{Prior State \& Edit}\\$s_{t-1},\; a_t$};
+
+\node[box, text width=2.5cm] (mpre) at (3.7, 0)
+    {\textbf{Pre-Commit PRM}\\$M_{\mathrm{pre}}$ (15 scalars)\\$\rightarrow (\hat{V}_{\mathrm{pre}},\, \hat{\sigma}_{\mathrm{pre}})$};
+
+\node[gatebox, text width=2.6cm] (gate) at (7.5, 0)
+    {\textbf{3-Way Gate}\\$\Delta\hat{V}_t = \hat{V}_{\mathrm{pre}} - \hat{V}_{\mathrm{post}}(s_{t-1})$};
+
+\node[smallbox, text width=3.4cm] (commit_act) at (11.7, 0.72)
+    {\textbf{COMMIT} (otherwise)\\1 active worktree};
+
+\node[smallbox, text width=3.4cm] (fork_act) at (11.7, -0.72)
+    {\textbf{FORK} ($\hat{\sigma}_{\mathrm{pre}} > \sigma_{\mathrm{fork}},\, B_{\mathrm{rem}} \ge 2c_{\mathrm{fork}},\, n_{\mathrm{forks}} < 2$)\\$2\times$ detached worktrees};
+
+\node[box, text width=2.6cm] (worktree) at (15.9, 0)
+    {\textbf{Git Worktree Exec}\\Isolated \texttt{python -I}\\$\rightarrow$ 4 post-only scalars};
+
+\node[box, text width=2.7cm] (mpost) at (19.8, 0)
+    {\textbf{Post-Exec PRM}\\$M_{\mathrm{post}}$ (19 scalars)\\$\rightarrow (\hat{V}_{\mathrm{post}}(s_t),\, \hat{c}_{\mathrm{rem}})$};
+
+% Lower backtracking & continuation loop
+\node[gatebox, text width=3.4cm] (backtrack) at (19.8, -2.35)
+    {\textbf{Additive Backtrack}\\$\max_{k<t} V_{\mathrm{retry}}(s_k \mid B_{\mathrm{rem}}) > \hat{V}_{\mathrm{post}}(s_t) + \delta_{\mathrm{hyst}}$};
+
+\node[box, text width=3.2cm] (rollback) at (11.7, -2.35)
+    {\textbf{Rollback to $k^*$}\\$n_{\mathrm{fail}}(s_{k^*}) \mathrel{+}= 1,\; B_{\mathrm{rem}} \mathrel{-}= c_{\mathrm{overhead}}$};
+
+\node[smallbox, text width=2.8cm] (advance) at (19.8, -3.95)
+    {\textbf{Continue Branch}\\$s_t \rightarrow s_{t+1}$};
+
+% Forward connections
+\draw[arrow] (state.east) -- (mpre.west);
+\draw[arrow] (mpre.east) -- (gate.west);
+
+\draw[arrow] (gate.east) -- ++(0.55, 0) |- (commit_act.west);
+\draw[arrow] (gate.east) -- ++(0.55, 0) |- (fork_act.west);
+\draw[arrow] (commit_act.east) -- ++(0.55, 0) |- (worktree.west);
+\draw[arrow] (fork_act.east) -- ++(0.55, 0) |- (worktree.west);
+
+\draw[arrow] (worktree.east) -- (mpost.west);
+\draw[arrow] (mpost.south) -- (backtrack.north);
+
+% VETO loop above
+\draw[dashedarrow] (gate.north) -- ++(0, 1.05) -| (state.north)
+    node[pos=0.25, lbl] {\textbf{VETO}: $\Delta\hat{V}_t \le -\delta_{\mathrm{veto}} \land \hat{\sigma}_{\mathrm{pre}} \le \sigma_{\mathrm{fork}}$ (re-propose, 0 exec)};
+
+% Backtrack YES / NO branches
+\draw[arrow] (backtrack.west) -- (rollback.east)
+    node[midway, above, lbl] {YES};
+\draw[arrow] (rollback.west) -| ([xshift=0.3cm]state.south);
+
+\draw[arrow] (backtrack.south) -- (advance.north)
+    node[midway, right, lbl] {NO};
+\draw[dashedarrow] (advance.west) -| ([xshift=-0.3cm]state.south);
+
+\end{tikzpicture}

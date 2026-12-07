@@ -1,0 +1,15 @@
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+We evaluated Foresight Engine across 1,500 issues, 8,570 trajectories, 725 repositories, and 188,917 step records from \texttt{nebius/SWE-agent-trajectories}. After fixing four same-step observation leaks (L1--L4) and regenerating all artifacts under repo-disjoint 10-fold LORO validation, the 5-member tabular HGB ensemble reaches 0.7022 AUROC (0.0178 below its 0.72 target), 0.9859 veto precision at 0.0866 recall, and 0.0061 uncalibrated ECE, outperforming a 3-feature logistic baseline (0.6667) and an archived pre-fix PyTorch MLP (0.6815). In 1,500-issue 40,000-token offline replay, Foresight Tree Search achieves 10.13\% clean pass rate, beating Best-of-N ($+1.87$ pp, $p = 0.003$) and a strong static heuristic ($+2.00$ pp, $p = 0.002$) while matching Depth-1 PRM gating (10.33\%, $-0.20$ pp, $p = 0.703$) at 12.8\% fewer tokens ($-4{,}104.7$, $p < 0.0005$), though with more regressions ($+2.27$ pp, $p < 0.0005$) and $+17{,}804.2$ more tokens than the static heuristic.
+
+Four concrete next steps follow from these findings:
+\begin{enumerate}
+    \item \textbf{Closed-loop Docker execution:} run \texttt{scripts/run\_closed\_loop\_eval.py} with a live agent to test transfer from offline replay to container execution.
+    \item \textbf{Step-local supervision:} replace episode-inherited failure labels (79.76\% of steps) with step-local execution probes or rollout value estimates.
+    \item \textbf{Static analysis and parser coverage:} fix \texttt{ruff} on valid Python, expand base-commit AST caches beyond 50 of 725 repositories, and broaden test-output parsing beyond 5.96\% of steps.
+    \item \textbf{Exact step-relative calibration:} tune $\delta_{\mathrm{veto}}$ directly on OOF step-relative advantages $\hat{V}_{\mathrm{pre}}(s_{t-1}, a_t) - \hat{V}_{\mathrm{post}}(s_{t-1})$ and evaluate Platt scaling via nested cross-validation.
+\end{enumerate}
+
+\paragraph{Acknowledgements.}
+AI coding assistants were used during implementation and drafting, and all results were checked against the repository's result files by the author; full reproduction commands appear in Appendix~\ref{app:repro}.

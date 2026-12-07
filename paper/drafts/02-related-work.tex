@@ -1,0 +1,11 @@
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{SWE-bench and Coding Agents.}
+SWE-bench~\citep{jimenez2024swebench} standardized repository-level issue resolution against executable test suites, while SWE-agent~\citep{yang2024sweagent} introduced an agent-computer interface whose multi-rollout traces were released in \texttt{nebius/SWE-agent-trajectories}. Whereas Agentless~\citep{xia2024agentless} replaces interactive loops with fixed localization, repair, and validation stages, Foresight Engine keeps the interactive step loop intact and inserts a pre-commit risk gate and backtracking controller.
+
+\paragraph{Process Reward Models and Test-Time Search.}
+Unlike outcome reward models, process reward models (PRMs) provide step-level feedback~\citep{uesato2022solving,lightman2024lets}, with automated rollouts constructing step targets without human annotation~\citep{wang2024mathshepherd}. For repository editing, SWE-Search~\citep{antoniades2024swesearch} pairs MCTS with LLM value judges. Rather than paying LLM inference at each node, we score a 5-member tabular ensemble in pure Python before execution and isolate branches with detached git worktrees; Section~\ref{sec:error-analysis} documents how absent step labels and sparse test telemetry limit step-level PRM supervision.
+
+\paragraph{Defect Prediction and Selective Calibration.}
+Just-in-time defect prediction flags risky commits from diff size, scatter, and churn~\citep{kamei2013large,nagappan2005use}; we adapt those static diff signals alongside causal prefix telemetry. Because gating expensive actions depends on calibration and abstention, we measure Expected Calibration Error (ECE)~\citep{guo2017calibration} and diagnostic Platt scaling~\citep{platt1999probabilistic}, estimate epistemic uncertainty via bootstrap ensembles~\citep{lakshminarayanan2017simple}, and map ensemble disagreement ($\hat{\sigma}_{\mathrm{pre}}$) to selective abstention~\citep{geifman2017selective}: low-uncertainty negative-advantage edits veto, high-uncertainty edits fork, and others commit.

@@ -1,0 +1,91 @@
+\section{Results}
+\label{sec:results}
+
+\subsection{Pre-Commit Discrimination, Calibration, and Scaling}
+\label{sec:scaling-results}
+\label{sec:calibration-results}
+
+Across the 1,500-issue, 725-repository, 188,917-step post-fix clean dataset, the 5-member tabular HGB ensemble achieves 0.7022 LORO AUROC (exact $0.702221$) and 0.9738 PR-AUC (exact $0.973802$) with $1 - \hat{p}_{\mathrm{pass}} + 0.5\,\hat{p}_{\mathrm{reg}}$ against $y_{\mathrm{unverified\_failure}}$, falling 0.0178 below the 0.72 Gate~0A target; $1 - \hat{p}_{\mathrm{pass}}$ alone reaches 0.7092 AUROC (exact $0.709179$) and 0.9766 PR-AUC ($0.976645$). Enabling auxiliary dynamics heads produces the identical 0.7022 AUROC ($\Delta = 0.0000$). Figure~\ref{fig:scaling} (Appendix~\ref{app:ablations}) shows monotonic scaling across 350, 750, and 1,500 issues (\texttt{seed = 42}): AUROC rises from 0.6697 to 0.6836 to 0.7022, veto precision improves from 0.9724 to 0.9813 to 0.9859, and uncalibrated ECE stays at 0.0060, 0.0061, and 0.0061.
+
+Figure~\ref{fig:calibration} (Appendix~\ref{app:ablations}) shows uncertainty ordering and fold variation: selective risk drops monotonically from 0.0542 at 100\% coverage ($\max\hat{\sigma}_{\mathrm{pre}} = 0.22858$) to 0.0386 at 50\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00445$) and 0.0100 at 10\% ($\max\hat{\sigma}_{\mathrm{pre}} = 0.00156$), while per-fold LORO AUROCs range from 0.6665 (Fold~7) to 0.7788 (Fold~3; Folds~1, 3, and 6 exceed 0.72 at 0.7558, 0.7788, 0.7208; unweighted fold mean 0.7100, pop.\ std 0.0346, sample std 0.0365; Appendix~\ref{app:versions}). On $1 - \hat{p}_{\mathrm{pass}}$, uncalibrated OOF ECE is 0.0061 (Brier 0.0496); in-sample diagnostic Platt scaling yields ECE 0.0031 (Brier 0.0499) and is not used by the deployed gate. At $\delta_{\mathrm{veto}} = 0.05621$ and $\sigma_{\mathrm{fork}} = 0.01115$, the gate attains 0.9859 veto precision (vs.\ 0.9461 base failure rate), 0.0217 false-veto rate, 0.0866 veto recall, and 0.1498 fork rate.
+
+\subsection{Baselines, Feature-Group Ablations, and Step-Local Targets}
+\label{sec:ablation-results}
+
+Figure~\ref{fig:ablations}a (Appendix~\ref{app:ablations}) compares 1,500-issue 10-fold LORO baselines: 2-feature LogReg models reach 0.6566 (\texttt{step\_frac}, \texttt{tokens\_rem\_frac}; PR-AUC 0.9693), 0.6601 (\texttt{step\_frac}, \texttt{diff\_lines\_total}; PR-AUC 0.9698), and 0.6639 (\texttt{step\_frac}, \texttt{source\_diff\_lines}; PR-AUC 0.9706); adding \texttt{test\_diff\_ratio} reaches 0.6667 (PR-AUC 0.9709), leaving a $+0.0355$ margin for the 15-feature ensemble (0.7022). Masking \texttt{step\_frac = 0} and \texttt{tokens\_rem\_frac = 0} at inference drops deployed AUROC by $-0.1288$ to 0.5735 (PR-AUC 0.9580, $1 - \hat{p}_{\mathrm{pass}}$ AUROC 0.5795, veto precision 0.9854). Archived pre-fix Colab neural and \texttt{bge-small} runs (0.6808--0.6815 vs.\ 0.6941--0.6990) appear in Section~\ref{sec:neural-vs-tabular}.
+
+Table~\ref{tab:group-ablation} and Figure~\ref{fig:ablations}b (Appendix~\ref{app:ablations}) report the 1-seed direct $y_{\mathrm{unverified\_failure}}$ drop-one-group ablations (\texttt{artifacts/exp0a/ablations\_and\_targets.json}; 5-seed \texttt{feature\_ablation.json} was not run). Direct full-15 training reaches 0.7375 AUROC (PR-AUC 0.9804)---$+0.0353$ above the deployed ensemble because it uses \texttt{max\_iter = 150}, \texttt{min\_samples\_leaf = 20} (vs.\ \texttt{80}, \texttt{15}) and includes \texttt{ast\_parse\_ok == 0} in the target. Dropping Progress \& Budget drops AUROC by $-0.1753$ to 0.5622 (PR-AUC 0.9622), whereas dropping Static Analysis \& AST drops $-0.0213$ (0.7162, PR-AUC 0.9762), Prior Execution Telemetry changes $-0.0003$ (0.7372, PR-AUC 0.9804), and Diff Size \& Hygiene changes $+0.0034$ (0.7410, PR-AUC 0.9808). Within the 262 mixed-outcome issues, the 1-seed model attains mean AUROC 0.7168 and median 0.7178 (IQR $[0.6251, 0.8075]$), exceeding 0.50 on 243/262 (92.75\%) and 0.70 on 145/262 (55.34\%).
+
+Table~\ref{tab:alt-targets} (Appendix~\ref{app:ablations}) evaluates step-local targets without episode inheritance. On $y_{\mathrm{reg}}$ (1,577 positives, 0.83\%), Full HGB (15 cols) reaches 0.9496 AUROC (PR-AUC 0.3016, R@P90 0.00\%) and Content-Only Drop-4 HGB (11 cols) retains 0.8643 (PR-AUC 0.1429) vs.\ 0.7471 (3-feat LogReg, PR-AUC 0.0171) and 0.6233 (Step+Budget LogReg, PR-AUC 0.0120). Dropping only the 2 budget columns yields 0.9404 ($y_{\mathrm{reg}}$, PR-AUC 0.2520), 0.9678 ($y_{\mathrm{hygiene\_bad}}$, PR-AUC 0.7869, R@P90 20.83\%), and 0.9595 ($y_{\mathrm{combined\_step\_bad}}$, PR-AUC 0.7712, R@P90 18.96\%). On $y_{\mathrm{hygiene\_bad}}$ (26,489, 14.02\%) and $y_{\mathrm{combined\_step\_bad}}$ (28,057, 14.85\%, 94.41\% hygiene), dropping leaky \texttt{ast\_parse\_ok} and \texttt{ruff\_new\_errors} gives 0.9706 and 0.9624 AUROC for Full HGB (13 cols; PR-AUC 0.8118, 0.7942; R@P90 30.14\%, 28.10\%) and 0.9612 and 0.9485 for Content-Only Drop-4 HGB (9 cols; PR-AUC 0.7387, 0.7222; R@P90 10.91\%, 9.94\%), vs.\ 0.8107/0.7916 (3-feat LogReg) and 0.6679/0.6695 (Step+Budget LogReg). Note $y_{\mathrm{hygiene\_bad}}$ coincides identically with \texttt{ast\_parse\_ok == 0} (trivially 1.0000 if unmasked), and $y_{\mathrm{step\_pass\_delta}}$ (pre-fix docs: 3,587 steps, 271 repos, 1,201 positives) is not reproducible from this repository.
+
+\subsection{Offline Multi-Rollout Replay Benchmark}
+\label{sec:replay-results}
+
+Tables~\ref{tab:replay}--\ref{tab:paired-deltas} and Figure~\ref{fig:replay} summarize the 4-way 1,500-issue offline replay (40k cap) and paired bootstrap contrasts ($B = 2{,}000$, \texttt{seed = 42}). Depth-1 PRM reaches 10.33\% clean pass (155/1,500) vs.\ 10.13\% for Foresight Tree Search (152/1,500; 10.53\% raw, 158/1,500), 8.27\% for Best-of-$N$ (124/1,500), and 8.13\% for Strong Heuristic (122/1,500). Over Best-of-$N$, Foresight improves clean pass ($+1.87$ pp, $p = 0.003$), cuts regressions ($-3.67$ pp, $p < 0.0005$), and saves $-2{,}838.2$ tokens ($-9.2\%$) and $-42.08$ steps ($p < 0.0005$). Four cautionary findings emerge:
+\begin{enumerate}
+    \item \textbf{More regressions and tokens than Strong Heuristic:} Foresight beats Strong Heuristic by $+2.00$ pp clean pass ($p = 0.002$), but causes $+2.27$ pp more regressions (5.20\% vs.\ 2.93\%, $p < 0.0005$), $+17{,}804.2$ more tokens (28,063.6 vs.\ 10,259.4, $p < 0.0005$), and $+15.45$ more steps (45.56 vs.\ 30.10, $p < 0.0005$).
+    \item \textbf{No accuracy gain over Depth-1 PRM:} Foresight shows no significant difference vs.\ Depth-1 PRM on clean pass ($-0.20$ pp, 10.13\% vs.\ 10.33\%, $p = 0.703$) or regressions ($+0.13$ pp, 5.20\% vs.\ 5.07\%, $p = 0.895$); its gain is efficiency ($-4{,}104.7$ tokens, $-12.8\%$; $-45.71$ steps, $p < 0.0005$).
+    \item \textbf{Depth-1 PRM vs.\ Best-of-$N$ token cost:} Depth-1 PRM beats Best-of-$N$ on clean pass ($+2.07$ pp, $p = 0.001$) and regressions ($-3.80$ pp, $p < 0.0005$), but spends $+1{,}266.5$ more tokens (32,168.3 vs.\ 30,901.8) and $+3.63$ more steps ($p < 0.0005$) because early vetoes fit more unvetoed steps under the 40k cap.
+    \item \textbf{Unacted $s_{\mathrm{idx}} = 0$ vetoes:} In \texttt{src/foresight/baselines.py:307--310}, \texttt{total\_vetoes = 1,684} increments before step-0 veto skipping and thus includes unexecuted step-0 signals.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_replay_benchmark.pdf}
+\caption{Offline 4-way replay benchmark across 1,500 issues under a 40,000-token cap (post-fix clean dataset), with 95\% paired bootstrap CIs ($B = 2{,}000$). (a) Depth-1 PRM (10.33\%) and Foresight Tree Search (10.13\%) beat Best-of-$N$ (8.27\%) and Strong Heuristic (8.13\%) on clean pass. (b--c) Strong Heuristic has the lowest regression rate (2.93\%) and token spend (10,259.4), while Foresight uses 4,104.7 fewer tokens than Depth-1 PRM.}
+\label{fig:replay}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Four-way offline replay comparison across 1,500 issues under a shared 40,000-token cap (post-fix clean dataset), with 95\% bootstrap confidence intervals ($B = 2{,}000$, \texttt{seed = 42}).}
+\label{tab:replay}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Policy & Clean Pass (\%) & Raw Pass (\%) & Reg.\ Rate (\%) & Mean Tokens & Mean Steps & V / F / BT \\
+\midrule
+Strong Heuristic & 8.13 [6.80, 9.53] & 8.47 [7.13, 9.87] & 2.93 [2.13, 3.80] & 10,259.4 [9,918.4, 10,582.3] & 30.10 [29.14, 31.05] & 3,235 / 0 / 186 \\
+Best-of-$N$ (40k cap) & 8.27 [6.93, 9.67] & 9.13 [7.73, 10.53] & 8.87 [7.47, 10.27] & 30,901.8 [30,547.1, 31,260.2] & 87.63 [86.53, 88.73] & 0 / 0 / 0 \\
+Depth-1 PRM & 10.33 [8.80, 11.93] & 10.40 [8.87, 12.00] & 5.07 [4.00, 6.13] & 32,168.3 [31,653.9, 32,646.4] & 91.26 [89.82, 92.67] & 1,371 / 0 / 0 \\
+Foresight Tree Search & 10.13 [8.67, 11.73] & 10.53 [9.07, 12.20] & 5.20 [4.13, 6.40] & 28,063.6 [27,703.1, 28,434.4] & 45.56 [44.65, 46.41] & 1,684$^\dagger$ / 2,859 / 4,269 \\
+\bottomrule
+\end{tabular}%
+}
+\par\vspace{2pt}\raggedright\scriptsize $^\dagger$Includes unexecuted $s_{\mathrm{idx}} = 0$ gate signals (\texttt{src/foresight/baselines.py:307--310}). V / F / BT denote total vetoes, forks, and backtracks across 1,500 issues.
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Paired bootstrap differences across 1,500 issues (post-fix clean dataset, $B = 2{,}000$, \texttt{seed = 42}). Two-sided $p$-values of $0.0$ at $B = 2{,}000$ are reported as $p < 0.0005$.}
+\label{tab:paired-deltas}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcc}
+\toprule
+Contrast & Metric & Paired $\Delta$ [95\% CI] & $p$-value \\
+\midrule
+Foresight $-$ Strong Heuristic & Clean pass (pp) & $+2.00$ [$+0.87$, $+3.20$] & 0.002 \\
+ & Regression (pp) & $+2.27$ [$+1.20$, $+3.40$] & $< 0.0005$ \\
+ & Mean tokens & $+17{,}804.2$ [$+17{,}394.8$, $+18{,}203.5$] & $< 0.0005$ \\
+ & Mean steps & $+15.45$ [$+14.38$, $+16.52$] & $< 0.0005$ \\
+\midrule
+Foresight $-$ Best-of-$N$ & Clean pass (pp) & $+1.87$ [$+0.67$, $+3.07$] & 0.003 \\
+ & Regression (pp) & $-3.67$ [$-5.13$, $-2.20$] & $< 0.0005$ \\
+ & Mean tokens & $-2{,}838.2$ [$-3{,}218.8$, $-2{,}465.4$] & $< 0.0005$ \\
+ & Mean steps & $-42.08$ [$-43.19$, $-41.02$] & $< 0.0005$ \\
+\midrule
+Depth-1 PRM $-$ Best-of-$N$ & Clean pass (pp) & $+2.07$ [$+0.87$, $+3.33$] & 0.001 \\
+ & Regression (pp) & $-3.80$ [$-5.13$, $-2.40$] & $< 0.0005$ \\
+ & Mean tokens & $+1{,}266.5$ [$+916.9$, $+1{,}621.3$] & $< 0.0005$ \\
+ & Mean steps & $+3.63$ [$+2.65$, $+4.60$] & $< 0.0005$ \\
+\midrule
+Foresight $-$ Depth-1 PRM & Clean pass (pp) & $-0.20$ [$-1.20$, $+0.73$] & 0.703 \\
+ & Regression (pp) & $+0.13$ [$-1.07$, $+1.33$] & 0.895 \\
+ & Mean tokens & $-4{,}104.7$ [$-4{,}460.1$, $-3{,}745.1$] & $< 0.0005$ \\
+ & Mean steps & $-45.71$ [$-46.74$, $-44.62$] & $< 0.0005$ \\
+\bottomrule
+\end{tabular}
+\end{table}
